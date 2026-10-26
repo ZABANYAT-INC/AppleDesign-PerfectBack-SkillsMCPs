@@ -1,0 +1,5 @@
+.claude/skills/
+.claude/settings.local.json
+.mcp.json
+node_modules/
+.DS_Store
