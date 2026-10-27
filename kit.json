@@ -1,21 +1,98 @@
 {
   "name": "agent-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Личный набор скилов и MCP-серверов для ИИ-приложений и CLI.",
   "skillsDir": "skills",
   "mcpServers": {
     "agent-kit": {
       "description": "Служебный сервер набора: проверка состава и корректности скилов и MCP-серверов.",
       "command": "node",
-      "args": ["${KIT_ROOT}/mcp/agent-kit/server.mjs"]
+      "args": [
+        "${KIT_ROOT}/mcp/agent-kit/server.mjs"
+      ]
     }
   },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "command": "node",
+        "args": [
+          "${KIT_ROOT}/scripts/route.mjs"
+        ],
+        "timeout": 30
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "command": "node",
+        "args": [
+          "${KIT_ROOT}/scripts/route.mjs"
+        ],
+        "timeout": 30
+      }
+    ]
+  },
   "targets": {
-    "claude-code": { "status": "pilot", "skills": ["~/.claude/skills", ".claude/skills"], "mcp": ["claude mcp add --scope user", ".mcp.json"] },
-    "codex": { "status": "planned", "skills": ["~/.agents/skills", ".agents/skills"], "mcp": ["~/.codex/config.toml"] },
-    "opencode": { "status": "planned", "skills": ["~/.config/opencode/skills", ".opencode/skills"], "mcp": ["~/.config/opencode/opencode.json"] },
-    "antigravity": { "status": "planned", "skills": ["~/.gemini/config/skills", ".agents/skills"], "mcp": ["~/.gemini/config/mcp_config.json", ".agents/mcp_config.json"] },
-    "claude-desktop": { "status": "planned", "skills": ["ZIP: Customize → Skills"], "mcp": ["claude_desktop_config.json"] },
-    "chatgpt": { "status": "planned", "skills": ["Plugins → Skills"], "mcp": ["Apps / Plugins"] }
+    "claude-code": {
+      "status": "pilot",
+      "skills": [
+        "~/.claude/skills",
+        ".claude/skills"
+      ],
+      "mcp": [
+        "claude mcp add --scope user",
+        ".mcp.json"
+      ]
+    },
+    "codex": {
+      "status": "planned",
+      "skills": [
+        "~/.agents/skills",
+        ".agents/skills"
+      ],
+      "mcp": [
+        "~/.codex/config.toml"
+      ]
+    },
+    "opencode": {
+      "status": "planned",
+      "skills": [
+        "~/.config/opencode/skills",
+        ".opencode/skills"
+      ],
+      "mcp": [
+        "~/.config/opencode/opencode.json"
+      ]
+    },
+    "antigravity": {
+      "status": "planned",
+      "skills": [
+        "~/.gemini/config/skills",
+        ".agents/skills"
+      ],
+      "mcp": [
+        "~/.gemini/config/mcp_config.json",
+        ".agents/mcp_config.json"
+      ]
+    },
+    "claude-desktop": {
+      "status": "planned",
+      "skills": [
+        "ZIP: Customize → Skills"
+      ],
+      "mcp": [
+        "claude_desktop_config.json"
+      ]
+    },
+    "chatgpt": {
+      "status": "planned",
+      "skills": [
+        "Plugins → Skills"
+      ],
+      "mcp": [
+        "Apps / Plugins"
+      ]
+    }
   }
 }

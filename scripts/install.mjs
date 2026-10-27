@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Установщик agent-kit.
 //   node scripts/install.mjs claude-code [--scope project|user] [--project <папка>] [--copy] [--uninstall] [--dry-run] [--claude-bin <путь>]
+// Ставит скилы (ссылки или копии), MCP-серверы и хуки маршрутизатора.
 // Повторный запуск безопасен: своё обновляет, чужое не трогает, ссылки на удалённые из набора скилы убирает.
 
 import fs from 'node:fs';
@@ -26,8 +27,10 @@ const HELP = `Установка agent-kit.
   node scripts/install.mjs claude-code [параметры]
 
 Параметры:
-  --scope project|user   project (по умолчанию): <проект>/.claude/skills и <проект>/.mcp.json
-                         user: ~/.claude/skills и «claude mcp add --scope user»
+  --scope project|user   project (по умолчанию): <проект>/.claude/skills, <проект>/.mcp.json,
+                         хуки — в <проект>/.claude/settings.local.json
+                         user: ~/.claude/skills, «claude mcp add --scope user», хуки — в ~/.claude/settings.json
+                         (перед правкой — копия в ~/.claude/backups)
   --project <папка>      папка проекта для --scope project (по умолчанию текущая)
   --copy                 копировать скилы вместо символических ссылок
   --uninstall            удалить установленное этим набором
@@ -114,9 +117,10 @@ function stableNode() {
   return process.execPath;
 }
 
+const expand = (value) =>
+  typeof value === 'string' && value.includes('${KIT_ROOT}') ? path.normalize(value.replaceAll('${KIT_ROOT}', KIT_ROOT)) : value;
+
 function resolveServer(config) {
-  const expand = (value) =>
-    typeof value === 'string' && value.includes('${KIT_ROOT}') ? path.normalize(value.replaceAll('${KIT_ROOT}', KIT_ROOT)) : value;
   const server = {
     type: 'stdio',
     command: config.command === 'node' ? stableNode() : expand(config.command),
@@ -136,7 +140,23 @@ function loadKit() {
     .sort()
     .map((name) => ({ name, source: path.join(skillsDir, name) }));
   const servers = Object.fromEntries(Object.entries(kit.mcpServers || {}).map(([name, config]) => [name, resolveServer(config)]));
-  return { kit, skills, servers };
+  return { kit, skills, servers, hooks: resolveHooks(kit.hooks) };
+}
+
+// Хуки из kit.json → формат settings.json: { Событие: [{ matcher?, hooks: [{ type, command, timeout }] }] }.
+function resolveHooks(config) {
+  const quote = (part) => `"${part}"`;
+  return Object.fromEntries(
+    Object.entries(config || {}).map(([event, entries]) => [
+      event,
+      entries.map((entry) => {
+        const parts = [entry.command === 'node' ? stableNode() : expand(entry.command), ...(entry.args || []).map(expand)];
+        const hook = { type: 'command', command: parts.map(quote).join(' ') };
+        if (entry.timeout) hook.timeout = entry.timeout;
+        return entry.matcher ? { matcher: entry.matcher, hooks: [hook] } : { hooks: [hook] };
+      }),
+    ]),
+  );
 }
 
 // --- Что принадлежит набору --------------------------------------------------
@@ -173,6 +193,10 @@ function samePath(a, b) {
 function isOurServer(config) {
   const parts = [config?.command, ...(Array.isArray(config?.args) ? config.args : [])];
   return parts.some((part) => typeof part === 'string' && path.isAbsolute(part) && isInside(part));
+}
+
+function isOurHook(hook) {
+  return typeof hook?.command === 'string' && (hook.command.includes(KIT_ROOT) || hook.command.includes(ROOT_REAL));
 }
 
 function sameServer(a, b) {
@@ -348,6 +372,70 @@ function syncUserMcp(servers, opts) {
   }
 }
 
+// --- Хуки: settings.local.json проекта или ~/.claude/settings.json -----------
+
+const hookKeys = (hooks, onlyOurs) =>
+  Object.entries(hooks && typeof hooks === 'object' ? hooks : {})
+    .flatMap(([event, groups]) =>
+      (Array.isArray(groups) ? groups : []).flatMap((group) =>
+        (Array.isArray(group?.hooks) ? group.hooks : [])
+          .filter((hook) => !onlyOurs || isOurHook(hook))
+          .map((hook) => JSON.stringify([event, group.matcher ?? '', hook.command, hook.timeout ?? null])),
+      ),
+    )
+    .sort();
+
+function syncHooks(file, hooks, opts, { backup = false } = {}) {
+  let raw = null;
+  let settings = {};
+  if (fs.existsSync(file)) {
+    raw = fs.readFileSync(file, 'utf8');
+    try {
+      settings = JSON.parse(raw);
+    } catch (error) {
+      state.errors.push(`${file}: ${error.message}`);
+      console.error(`✗ ${file} не читается как JSON (${error.message}) — хуки не трогаю`);
+      return;
+    }
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      state.errors.push(`${file}: ожидался объект JSON`);
+      console.error(`✗ ${file}: ожидался объект JSON — хуки не трогаю`);
+      return;
+    }
+  }
+  const wanted = opts.uninstall ? [] : hookKeys(hooks, false);
+  if (JSON.stringify(hookKeys(settings.hooks, true)) === JSON.stringify(wanted)) {
+    if (wanted.length) info(`хуки уже подключены в ${file}`);
+    return;
+  }
+  const next = { ...settings };
+  const merged = {};
+  for (const [event, groups] of Object.entries(settings.hooks && typeof settings.hooks === 'object' ? settings.hooks : {})) {
+    if (!Array.isArray(groups)) {
+      merged[event] = groups;
+      continue;
+    }
+    const kept = groups
+      .map((group) => (Array.isArray(group?.hooks) ? { ...group, hooks: group.hooks.filter((hook) => !isOurHook(hook)) } : group))
+      .filter((group) => !Array.isArray(group?.hooks) || group.hooks.length);
+    if (kept.length) merged[event] = kept;
+  }
+  if (!opts.uninstall) for (const [event, groups] of Object.entries(hooks)) merged[event] = [...(merged[event] || []), ...groups];
+  if (Object.keys(merged).length) next.hooks = merged;
+  else delete next.hooks;
+  const events = Object.keys(hooks).join(', ');
+  act(opts, `${file}: ${opts.uninstall ? 'убрать' : 'подключить'} хуки ${events}`, () => {
+    if (backup && raw !== null) {
+      const dir = path.join(path.dirname(file), 'backups');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, `${path.basename(file)}.agent-kit-${stamp}.bak`), raw, { mode: 0o600 });
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+  });
+}
+
 // --- Запуск ------------------------------------------------------------------
 
 const opts = parseArgs(process.argv.slice(2));
@@ -367,7 +455,7 @@ try {
 } catch (error) {
   fail(`не читается набор: ${error.message}`);
 }
-const { kit, skills, servers } = loaded;
+const { kit, skills, servers, hooks } = loaded;
 
 if (opts.scope === 'project' && !(fs.existsSync(opts.project) && fs.statSync(opts.project).isDirectory())) {
   fail(`нет папки проекта ${opts.project}`);
@@ -375,12 +463,16 @@ if (opts.scope === 'project' && !(fs.existsSync(opts.project) && fs.statSync(opt
 
 const where = opts.scope === 'user' ? 'глобально (~/.claude)' : `проект ${opts.project}`;
 console.log(`agent-kit ${kit.version} → Claude Code, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
-console.log(`Скилы: ${skills.map((s) => s.name).join(', ') || 'нет'}. MCP: ${Object.keys(servers).join(', ') || 'нет'}.`);
+console.log(
+  `Скилы: ${skills.map((s) => s.name).join(', ') || 'нет'}. MCP: ${Object.keys(servers).join(', ') || 'нет'}. Хуки: ${Object.keys(hooks).join(', ') || 'нет'}.`,
+);
 
 const skillsDir = opts.scope === 'user' ? path.join(os.homedir(), '.claude', 'skills') : path.join(opts.project, '.claude', 'skills');
 syncSkills(skillsDir, skills, opts);
 if (opts.scope === 'user') syncUserMcp(servers, opts);
 else syncProjectMcp(opts.project, servers, opts);
+if (opts.scope === 'user') syncHooks(path.join(os.homedir(), '.claude', 'settings.json'), hooks, opts, { backup: true });
+else syncHooks(path.join(opts.project, '.claude', 'settings.local.json'), hooks, opts);
 
 console.log('');
 const warnings = state.warnings.length ? ` Предупреждений: ${state.warnings.length}.` : '';
@@ -391,7 +483,7 @@ if (!opts.uninstall && !opts.dryRun && !state.errors.length) {
   console.log(
     opts.scope === 'user'
       ? 'Дальше: claude mcp get agent-kit — сервер должен быть в списке; в любом проекте спросите «Проверь сборку».'
-      : `Дальше: cd "${opts.project}" && claude — одобрите сервер agent-kit из .mcp.json и спросите «Проверь сборку».`,
+      : `Дальше: cd "${opts.project}" && claude — одобрите сервер agent-kit из .mcp.json; маршрутизатор пишет журнал в ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
   );
 }
 process.exitCode = state.errors.length ? 1 : 0;

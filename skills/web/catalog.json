@@ -1,0 +1,790 @@
+{
+  "$comment": "Пресеты задач для маршрутизатора scripts/route.mjs и оркестратора web. При равных очках выигрывает больший priority, затем порядок в списке. dominant: пресет без PROJECT.md поглощает остальные — они становятся подсказками для брифа. Триггер — основы слов по порядку: каждая совпадает с началом слова запроса, слова короче 4 букв — только целиком; «слово*» — префикс для короткой основы, «=слово» — только целиком. Между словами триггера может стоять до scoring.gap других слов. Вес триггера — число слов в нём. Стоимость модулей пересчитывает scripts/catalog.mjs.",
+  "version": 1,
+  "scoring": {
+    "minScore": 1,
+    "confidentScore": 2,
+    "gap": 2,
+    "fileBoost": 0.5,
+    "maxModules": 4,
+    "existingProjectPenalty": {
+      "new-site": 1
+    }
+  },
+  "modules": {
+    "architecture/core": {
+      "title": "структура, границы слоёв, рельсы проверок",
+      "tokens": 925
+    },
+    "architecture/astro": {
+      "title": "рецепт «Витрина»: Astro 7, острова, GSAP, three.js",
+      "tokens": 916
+    },
+    "architecture/next": {
+      "title": "рецепт «Приложение»: Next.js 16, React 19, shadcn/ui",
+      "tokens": 815
+    },
+    "architecture/debug": {
+      "title": "отладка: воспроизвести → тест → исправить → проверить",
+      "tokens": 510
+    },
+    "design/direction": {
+      "title": "бриф → 2–3 направления → референсы → токен-план",
+      "tokens": 744,
+      "note": "Directions journal: {kit}/.logs/directions.jsonl (create it if missing)."
+    },
+    "design/tokens": {
+      "title": "токены в @theme: цвета, шрифты, сетка, отступы",
+      "tokens": 872
+    },
+    "design/critique": {
+      "title": "признаки слопа и цикл критики по скриншотам",
+      "tokens": 650
+    },
+    "motion/core": {
+      "title": "уровни L0–L4, правила производительности",
+      "tokens": 851
+    },
+    "motion/micro": {
+      "title": "L1: hover, нажатие, фокус",
+      "tokens": 617
+    },
+    "motion/transitions": {
+      "title": "L2: появления, stagger, View Transitions",
+      "tokens": 672
+    },
+    "motion/scroll-story": {
+      "title": "L3: ScrollTrigger, закрепление, скраб видео и кадров",
+      "tokens": 912
+    },
+    "3d/pipeline": {
+      "title": "сжатие моделей, бюджеты, постеры",
+      "tokens": 752
+    },
+    "3d/runtime": {
+      "title": "three.js и R3F: рендер по требованию, LOD, фоллбеки",
+      "tokens": 926
+    },
+    "ux/core": {
+      "title": "состояния, обратная связь, доступность, INP",
+      "tokens": 796
+    },
+    "backend/astro": {
+      "title": "Astro: серверные маршруты, Actions, Better Auth, Drizzle",
+      "tokens": 1206
+    },
+    "backend/next": {
+      "title": "Next.js: Server Actions, Route Handlers, Better Auth, Drizzle",
+      "tokens": 1254
+    },
+    "audit/core": {
+      "title": "аудит скорости и доступности, формат AUDIT.md",
+      "tokens": 998
+    },
+    "ship/checklist": {
+      "title": "деплой, бюджеты Lighthouse CI, заголовки, SEO",
+      "tokens": 1175
+    }
+  },
+  "checks": {
+    "scaffold": {
+      "script": "scaffold.mjs",
+      "text": "project scaffolded from the profile recipe"
+    },
+    "check-all": {
+      "script": "check-all.mjs",
+      "text": "typecheck + lint + unit tests green"
+    },
+    "click-audit": {
+      "script": "click-audit.mjs",
+      "text": "every interactive element clicked in Playwright: target size, name, focus, response"
+    },
+    "screenshots": {
+      "text": "screenshots at 375/768/1440 px reviewed"
+    },
+    "slop-lint": {
+      "script": "slop-lint.mjs",
+      "text": "anti-slop checklist from design/critique passed"
+    },
+    "inp-trace": {
+      "text": "INP ≤ 200 ms in a Chrome DevTools trace"
+    },
+    "reduced-motion": {
+      "text": "prefers-reduced-motion respected"
+    },
+    "optimize-3d": {
+      "script": "optimize-3d.mjs",
+      "text": "model optimized with gltf-transform, ≤ 1.5 MB"
+    },
+    "fps": {
+      "text": "60 fps on a mid laptop, poster fallback works"
+    },
+    "types-tests": {
+      "text": "typecheck + tests green"
+    },
+    "e2e": {
+      "text": "Playwright e2e for key flows green"
+    },
+    "lighthouse": {
+      "script": "lighthouse.mjs",
+      "text": "Lighthouse mobile: Performance ≥ 90, Accessibility and SEO ≥ 95"
+    },
+    "axe": {
+      "text": "axe: no serious or critical violations"
+    },
+    "headers": {
+      "text": "security headers (CSP), 404 and 500 pages"
+    }
+  },
+  "presets": [
+    {
+      "id": "new-site",
+      "title": "Новый сайт или приложение",
+      "dominant": true,
+      "triggers": {
+        "ru": [
+          "сдела* сайт",
+          "созда* сайт",
+          "собер* сайт",
+          "запил* сайт",
+          "нуж* сайт",
+          "хоч* сайт",
+          "нов* сайт",
+          "с нуля",
+          "лендинг",
+          "нуж* лендинг",
+          "сдела* лендинг",
+          "хоч* лендинг",
+          "посадочн* страниц",
+          "одностраничн",
+          "сайт визитк",
+          "интернет магазин",
+          "сдела* приложени",
+          "созда* приложени",
+          "сдела* сервис",
+          "созда* сервис",
+          "веб приложени"
+        ],
+        "en": [
+          "build =site",
+          "build website",
+          "create =site",
+          "create website",
+          "make =site",
+          "make website",
+          "new =site",
+          "new website",
+          "landing page",
+          "from scratch",
+          "build app",
+          "create app",
+          "web app",
+          "online store"
+        ]
+      },
+      "load": [
+        "design/direction",
+        "architecture/core",
+        "architecture/{profile}"
+      ],
+      "skip": "motion, 3d and backend modules until the brief is agreed",
+      "checks": [
+        "scaffold",
+        "check-all"
+      ],
+      "noteNoProject": "No PROJECT.md yet: invoke the web skill first — brief (5–8 questions) → PROJECT.md with profile and levels — before any code.",
+      "note": "PROJECT.md already exists here: ask whether this is a new project (new folder) or a redesign of the current one.",
+      "combine": []
+    },
+    {
+      "id": "section",
+      "title": "Страница или блок",
+      "triggers": {
+        "ru": [
+          "добав* секци",
+          "нов* секци",
+          "сдела* секци",
+          "секци",
+          "добав* блок",
+          "нов* блок",
+          "добав* страниц",
+          "нов* страниц",
+          "сдела* страниц",
+          "сверста",
+          "верстк",
+          "hero",
+          "хиро",
+          "шапк",
+          "хедер",
+          "футер",
+          "подвал",
+          "прайс",
+          "тариф",
+          "отзыв",
+          "карточк",
+          "галере",
+          "навигац",
+          "=меню",
+          "форм* обратн* связ",
+          "контакт",
+          "о нас",
+          "компонент"
+        ],
+        "en": [
+          "add section",
+          "new section",
+          "section",
+          "add page",
+          "new page",
+          "add block",
+          "header",
+          "footer",
+          "pricing",
+          "testimonial",
+          "faq",
+          "navbar",
+          "navigation",
+          "gallery",
+          "cards",
+          "component",
+          "about page",
+          "contact page",
+          "layout"
+        ]
+      },
+      "load": [
+        "design/tokens",
+        "ux/core",
+        "motion/core?L2"
+      ],
+      "skip": "3d and backend modules unless asked",
+      "checks": [
+        "check-all",
+        "click-audit",
+        "screenshots"
+      ],
+      "combine": [
+        "motion",
+        "3d",
+        "backend",
+        "design-pass"
+      ]
+    },
+    {
+      "id": "design-pass",
+      "title": "Дизайн и полировка",
+      "triggers": {
+        "ru": [
+          "редизайн",
+          "полировк",
+          "отполир",
+          "выгляд* дешев",
+          "дешев",
+          "некрасив",
+          "красивее",
+          "уродлив",
+          "стильн",
+          "дизайн",
+          "шрифт",
+          "типограф",
+          "цвет",
+          "палитр",
+          "отступ",
+          "визуал",
+          "слоп",
+          "шаблонн",
+          "скучн",
+          "безлик",
+          "премиальн",
+          "контраст",
+          "темн* тем",
+          "светл* тем",
+          "иконк"
+        ],
+        "en": [
+          "redesign",
+          "polish",
+          "looks cheap",
+          "cheap",
+          "ugly",
+          "design",
+          "typography",
+          "font",
+          "color",
+          "colour",
+          "palette",
+          "spacing",
+          "visual",
+          "slop",
+          "generic",
+          "bland",
+          "boring",
+          "premium",
+          "contrast",
+          "dark mode",
+          "icons"
+        ]
+      },
+      "load": [
+        "design/critique",
+        "design/tokens"
+      ],
+      "skip": "backend and 3d modules",
+      "checks": [
+        "slop-lint",
+        "screenshots"
+      ],
+      "combine": [
+        "section",
+        "motion"
+      ]
+    },
+    {
+      "id": "motion",
+      "title": "Анимации",
+      "triggers": {
+        "ru": [
+          "аним",
+          "движени",
+          "скролл",
+          "прокрутк",
+          "параллакс",
+          "переходы",
+          "переход* между",
+          "плавн",
+          "ховер",
+          "наведени",
+          "микровзаимодейств",
+          "появлени",
+          "появля",
+          "скраб",
+          "стаггер",
+          "изинг",
+          "gsap",
+          "lenis",
+          "прелоадер",
+          "сторителлинг"
+        ],
+        "en": [
+          "animation",
+          "animate",
+          "motion",
+          "scroll",
+          "parallax",
+          "transition",
+          "hover",
+          "micro interaction",
+          "microinteraction",
+          "reveal",
+          "stagger",
+          "easing",
+          "scrolltrigger",
+          "sticky",
+          "=pin",
+          "scrub",
+          "smooth",
+          "preloader",
+          "storytelling"
+        ]
+      },
+      "load": [
+        "motion/core",
+        "{motion}"
+      ],
+      "pick": {
+        "motion/scroll-story": [
+          "скролл",
+          "прокрутк",
+          "параллакс",
+          "закреп",
+          "скраб",
+          "сторителлинг",
+          "scroll",
+          "parallax",
+          "sticky",
+          "=pin",
+          "scrub",
+          "scrolltrigger",
+          "storytelling"
+        ],
+        "motion/transitions": [
+          "переходы",
+          "переход* между",
+          "появлени",
+          "появля",
+          "стаггер",
+          "transition",
+          "reveal",
+          "stagger",
+          "между страниц"
+        ],
+        "motion/micro": [
+          "ховер",
+          "наведени",
+          "нажати",
+          "кнопк",
+          "микро",
+          "hover",
+          "press",
+          "button",
+          "micro",
+          "фокус",
+          "focus"
+        ]
+      },
+      "skip": "3d unless asked, backend",
+      "checks": [
+        "inp-trace",
+        "reduced-motion",
+        "screenshots"
+      ],
+      "combine": [
+        "section",
+        "3d",
+        "design-pass"
+      ]
+    },
+    {
+      "id": "3d",
+      "title": "3D и WebGL",
+      "triggers": {
+        "ru": [
+          "3d",
+          "3д",
+          "трехмерн",
+          "webgl",
+          "=threejs",
+          "three js",
+          "r3f",
+          "drei",
+          "glb",
+          "gltf",
+          "=модель",
+          "=модели",
+          "=моделью",
+          "=модельку",
+          "=сцена",
+          "=сцену",
+          "=сцене",
+          "=сцены",
+          "освещени",
+          "текстур",
+          "шейдер",
+          "blender",
+          "камер* сцен"
+        ],
+        "en": [
+          "=model",
+          "=models",
+          "=scene",
+          "shader",
+          "lighting",
+          "texture",
+          "model viewer",
+          "usdz"
+        ]
+      },
+      "files": [
+        "**/*.glb",
+        "**/*.gltf",
+        "**/*.usdz",
+        "**/*.hdr",
+        "**/*.ktx2",
+        "**/scene/**",
+        "**/three/**",
+        "**/3d/**"
+      ],
+      "load": [
+        "3d/pipeline",
+        "3d/runtime"
+      ],
+      "skip": "backend modules",
+      "checks": [
+        "optimize-3d",
+        "fps",
+        "screenshots"
+      ],
+      "combine": [
+        "section",
+        "motion"
+      ]
+    },
+    {
+      "id": "backend",
+      "title": "Бэкенд и данные",
+      "triggers": {
+        "ru": [
+          "бэкенд",
+          "бекенд",
+          "бэк",
+          "сервер",
+          "баз* данн",
+          "бд",
+          "модел* данн",
+          "авториз",
+          "аутентиф",
+          "=вход",
+          "=входа",
+          "=входом",
+          "логин",
+          "регистрац",
+          "личн* кабинет",
+          "кабинет",
+          "оплат",
+          "платеж",
+          "stripe",
+          "юкасс",
+          "подписк",
+          "=форма",
+          "=формы",
+          "=форму",
+          "=формой",
+          "отправк* форм*",
+          "api",
+          "эндпоинт",
+          "миграц",
+          "drizzle",
+          "postgres",
+          "постгрес",
+          "better auth",
+          "рассылк",
+          "корзин",
+          "заказ",
+          "админк",
+          "cms",
+          "вебхук",
+          "уведомлени"
+        ],
+        "en": [
+          "backend",
+          "server",
+          "database",
+          "db",
+          "data model",
+          "=schema",
+          "=auth",
+          "authenticat",
+          "authoriz",
+          "login",
+          "log in",
+          "sign in",
+          "signup",
+          "sign up",
+          "register",
+          "payment",
+          "checkout",
+          "subscription",
+          "=form",
+          "=forms",
+          "endpoint",
+          "migration",
+          "webhook",
+          "newsletter",
+          "=cart",
+          "=order",
+          "=orders",
+          "admin",
+          "cron"
+        ]
+      },
+      "files": [
+        "**/db/**",
+        "**/drizzle/**",
+        "drizzle.config.*",
+        "**/actions/**",
+        "**/api/**",
+        "**/server/**",
+        "**/auth/**",
+        "**/migrations/**",
+        "*.sql"
+      ],
+      "load": [
+        "backend/{profile}",
+        "architecture/core"
+      ],
+      "skip": "motion and 3d modules",
+      "checks": [
+        "types-tests",
+        "e2e"
+      ],
+      "combine": [
+        "section",
+        "bugfix"
+      ]
+    },
+    {
+      "id": "bugfix",
+      "title": "Ошибка",
+      "priority": 1,
+      "triggers": {
+        "ru": [
+          "ошибк",
+          "баг",
+          "не работа",
+          "не открыва",
+          "не грузи",
+          "не загружа",
+          "не отображ",
+          "не показыва",
+          "не собира",
+          "не запуска",
+          "не компилир",
+          "не видно",
+          "не нажима",
+          "не кликае",
+          "слома",
+          "упал",
+          "пада",
+          "почин",
+          "исправ",
+          "фикс",
+          "краш",
+          "крэш",
+          "вылета",
+          "зависа",
+          "белый экран",
+          "пуст* экран"
+        ],
+        "en": [
+          "bug",
+          "error",
+          "broken",
+          "fails",
+          "failing",
+          "failed",
+          "=fix",
+          "crash",
+          "not working",
+          "doesn work",
+          "does not work",
+          "won work",
+          "exception",
+          "stack trace",
+          "regression",
+          "typeerror",
+          "undefined",
+          "blank page",
+          "white screen",
+          "500",
+          "hydration"
+        ]
+      },
+      "load": [
+        "architecture/debug"
+      ],
+      "skip": "design and motion modules",
+      "checks": [
+        "types-tests"
+      ],
+      "combine": [
+        "backend",
+        "motion",
+        "3d",
+        "section"
+      ]
+    },
+    {
+      "id": "audit",
+      "title": "Аудит скорости и доступности",
+      "triggers": {
+        "ru": [
+          "аудит",
+          "провер* скорост",
+          "скорост",
+          "производительн",
+          "lighthouse",
+          "лайтхаус",
+          "доступност",
+          "a11y",
+          "wcag",
+          "seo",
+          "сео",
+          "core web vitals",
+          "lcp",
+          "inp",
+          "cls",
+          "тормоз",
+          "медленн",
+          "лага",
+          "долго грузит",
+          "вес* страниц"
+        ],
+        "en": [
+          "audit",
+          "performance",
+          "=perf",
+          "speed",
+          "slow",
+          "accessibility",
+          "web vitals",
+          "laggy",
+          "jank",
+          "page weight",
+          "bundle size"
+        ]
+      },
+      "load": [
+        "audit/core"
+      ],
+      "skip": "other modules — run the audit in a subagent",
+      "checks": [
+        "lighthouse",
+        "axe"
+      ],
+      "note": "Run the audit in a subagent; bring back only the AUDIT.md summary (≤ 1k tokens).",
+      "combine": [
+        "release"
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Релиз",
+      "triggers": {
+        "ru": [
+          "выклад",
+          "вылож",
+          "деплой",
+          "задеплой",
+          "релиз",
+          "=прод",
+          "продакшн",
+          "продакшен",
+          "опубликова",
+          "хостинг",
+          "домен",
+          "cloudflare",
+          "docker",
+          "докер",
+          "vercel",
+          "ssl",
+          "запуска* сайт",
+          "чек* лист* релиз"
+        ],
+        "en": [
+          "deploy",
+          "release",
+          "=ship",
+          "production",
+          "go live",
+          "launch",
+          "hosting",
+          "domain",
+          "publish",
+          "ci"
+        ]
+      },
+      "load": [
+        "ship/checklist"
+      ],
+      "skip": "design and motion modules",
+      "checks": [
+        "lighthouse",
+        "e2e",
+        "headers"
+      ],
+      "combine": [
+        "audit"
+      ]
+    }
+  ]
+}
