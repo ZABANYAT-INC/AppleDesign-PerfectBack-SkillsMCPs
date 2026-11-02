@@ -1,14 +1,37 @@
 {
   "name": "agent-kit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Личный набор скилов и MCP-серверов для ИИ-приложений и CLI.",
   "skillsDir": "skills",
+  "agentsDir": "agents",
+  "vendor": "vendor/vendor.lock.json",
   "mcpServers": {
     "agent-kit": {
       "description": "Служебный сервер набора: проверка состава и корректности скилов и MCP-серверов.",
       "command": "node",
       "args": [
         "${KIT_ROOT}/mcp/agent-kit/server.mjs"
+      ]
+    },
+    "chrome-devtools": {
+      "description": "Chrome DevTools для агента: навигация, снимок DOM, консоль, сеть, трейсы производительности (LCP, INP). Без телеметрии Google и без отправки URL в CrUX; временный профиль браузера.",
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@1.12.0",
+        "--no-usage-statistics",
+        "--no-performance-crux"
+      ],
+      "env": {
+        "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS": "1"
+      }
+    },
+    "context7": {
+      "description": "Актуальная документация библиотек (Astro, Next.js, GSAP, three.js и др.). Ключ не обязателен; для больших лимитов — переменная окружения CONTEXT7_API_KEY.",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp@4.4.4"
       ]
     }
   },
@@ -30,6 +53,27 @@
           "${KIT_ROOT}/scripts/route.mjs"
         ],
         "timeout": 30
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "command": "node",
+        "args": [
+          "${KIT_ROOT}/scripts/rails.mjs",
+          "post-edit"
+        ],
+        "timeout": 30
+      }
+    ],
+    "Stop": [
+      {
+        "command": "node",
+        "args": [
+          "${KIT_ROOT}/scripts/rails.mjs",
+          "stop"
+        ],
+        "timeout": 300
       }
     ]
   },

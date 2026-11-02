@@ -18,7 +18,7 @@ Each direction is a card of 6–8 lines:
 - **Motion character** and level (L0–L4), one signature moment.
 - **Risk:** what could go wrong with this choice.
 
-The options must differ on at least three axes: color temperature, type genre, layout density, imagery, motion. One safe, one bold, one unexpected-but-fitting is a good spread.
+The options must differ on at least three axes: color temperature, type genre, layout density, imagery, motion. One safe, one bold, one unexpected-but-fitting is a good spread. For a product page in the Apple tradition (restraint, product-first motion), the `apple-design` skill has the patterns — use it only when the brief asks for that register.
 
 ## 4. Avoid the AI defaults
 Reject a direction if it lands in a known cluster: cream background + serif + terracotta; near-black + acid green; "newspaper" hairlines everywhere; identical SaaS cards with grey shadows and purple gradients; template chrome — uppercase eyebrow labels over every heading, "A · B · C" lists, arrows on every button, mono micro-labels; fade-up on every section. Also: Inter or Arial by default, grey text on colored backgrounds, pure #000 on #fff for large areas, cards nested in cards. Full list and checks: `design/critique`.

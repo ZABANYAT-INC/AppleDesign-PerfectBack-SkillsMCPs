@@ -3,9 +3,9 @@
 Use for "it looks cheap", redesigns, and as the last pass before a section is done. Work from screenshots, not from code.
 
 ## Loop (max three rounds)
-1. Screenshots of the page at 375, 768 and 1440 px, full page plus the first screen (Playwright: `page.screenshot({ fullPage: true })`).
+1. Screenshots of the page at 375, 768 and 1440 px, full page plus the first screen: `node <kit>/scripts/click-audit.mjs --shots --serve dev` (`<kit>` = the agent-kit root from the route hint; files in `.logs/click-audit/`).
 2. Compare with `DESIGN.md`: direction, tokens, signature moment.
-3. List at most five issues, ordered by impact, each with the fix. If a design-critic subagent is available, give it the screenshots and `DESIGN.md` and take back ≤ 10 lines.
+3. List at most five issues, ordered by impact, each with the fix. Better: delegate to the `design-critic` subagent (it shoots, reads `DESIGN.md` and this checklist, returns ≤ 10 lines) — a fresh pair of eyes catches what the builder no longer sees. For interface details (forms, focus, copy, touch) the `web-design-guidelines` skill is a second checklist.
 4. Fix, re-shoot, compare. Stop after three rounds and write what's left to `PROJECT.md → Now`.
 
 ## Slop signals
@@ -41,4 +41,4 @@ Use for "it looks cheap", redesigns, and as the last pass before a section is do
 - Details: favicon set, Open Graph image, 404 page in the same style, selection color, scrollbar on dark themes.
 
 ## Deterministic checks first
-Run the slop-lint check when it is available and fix its findings before asking for taste-level critique. Contrast, missing alt text, raw values and banned fonts are script work, not opinions.
+Run `node <kit>/scripts/slop-lint.mjs` and fix its errors before asking for taste-level critique (check-all and the Stop hook run it too). Contrast, missing alt text, raw values, stock palettes and banned fonts are script work, not opinions.

@@ -23,8 +23,9 @@ const TOOLS = [
     name: 'kit_status',
     title: 'Проверка сборки agent-kit',
     description:
-      'Показывает состав набора agent-kit (скилы и MCP-серверы) и проверяет его: frontmatter SKILL.md (name, description), ' +
-      'совпадение name с папкой, файлы MCP-серверов из kit.json. Только чтение.',
+      'Показывает состав набора agent-kit (скилы, внешние скилы, субагенты, MCP-серверы) и проверяет его: frontmatter SKILL.md ' +
+      '(name, description), совпадение name с папкой, внешние скилы на закреплённых коммитах, frontmatter субагентов, ' +
+      'файлы MCP-серверов из kit.json. Только чтение.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -137,17 +138,73 @@ function inspectServers(kit) {
   });
 }
 
-function report(kit, skills, mcpServers, issues) {
+// Внешние скилы из vendor/vendor.lock.json: скачаны ли и с тем ли коммитом (node scripts/vendor.mjs).
+function inspectVendor(kit, issues) {
+  const lockFile = path.join(KIT_ROOT, kit.vendor || 'vendor/vendor.lock.json');
+  if (!fs.existsSync(lockFile)) return { total: 0, ok: 0, skills: [] };
+  let lock;
+  try {
+    lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+  } catch (error) {
+    issues.push({ level: 'error', file: rel(lockFile), message: `не читается: ${error.message}` });
+    return { total: 0, ok: 0, skills: [] };
+  }
+  const skills = (lock.sources || []).flatMap((source) =>
+    (source.skills || []).map((skill) => {
+      const dir = path.join(path.dirname(lockFile), 'skills', skill.name);
+      let meta = null;
+      try {
+        meta = JSON.parse(fs.readFileSync(path.join(dir, '.vendor.json'), 'utf8'));
+      } catch {
+        meta = null;
+      }
+      const status = !fs.existsSync(path.join(dir, 'SKILL.md')) ? 'missing' : meta?.commit === source.commit ? 'ok' : 'stale';
+      return { name: skill.name, repo: source.repo, status, when: skill.when || '' };
+    }),
+  );
+  const missing = skills.filter((skill) => skill.status === 'missing').map((skill) => skill.name);
+  const stale = skills.filter((skill) => skill.status === 'stale').map((skill) => skill.name);
+  if (missing.length) issues.push({ level: 'warning', file: rel(lockFile), message: `не скачаны: ${missing.join(', ')} — node scripts/vendor.mjs` });
+  if (stale.length) issues.push({ level: 'warning', file: rel(lockFile), message: `другой коммит: ${stale.join(', ')} — node scripts/vendor.mjs` });
+  return { total: skills.length, ok: skills.filter((skill) => skill.status === 'ok').length, skills };
+}
+
+// Субагенты agents/<name>.md: frontmatter name (= имя файла) и description.
+function inspectAgents(kit, issues) {
+  const dir = path.join(KIT_ROOT, kit.agentsDir || 'agents');
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter((file) => file.endsWith('.md')).sort();
+  } catch {
+    return [];
+  }
+  return files.map((file) => {
+    const where = rel(path.join(dir, file));
+    const frontmatter = parseFrontmatter(fs.readFileSync(path.join(dir, file), 'utf8'));
+    const name = frontmatter?.fields.name || '';
+    if (!frontmatter) issues.push({ level: 'error', file: where, message: 'нет frontmatter' });
+    else if (!name) issues.push({ level: 'error', file: where, message: 'во frontmatter нет name' });
+    else if (`${name}.md` !== file) issues.push({ level: 'error', file: where, message: `name «${name}» не совпадает с именем файла` });
+    if (frontmatter && !frontmatter.fields.description) issues.push({ level: 'error', file: where, message: 'во frontmatter нет description' });
+    return { name: name || file.replace(/\.md$/, ''), description: frontmatter?.fields.description || '' };
+  });
+}
+
+function report(kit, skills, mcpServers, issues, vendor = { total: 0, ok: 0, skills: [] }, agents = []) {
   const all = [...issues, ...skills.flatMap((s) => s.issues), ...mcpServers.flatMap((s) => s.issues)];
   return {
     kit,
     summary: {
       skills: skills.length,
+      vendorSkills: vendor.total,
+      agents: agents.length,
       mcpServers: mcpServers.length,
       errors: all.filter((i) => i.level === 'error').length,
       warnings: all.filter((i) => i.level === 'warning').length,
     },
     skills,
+    vendor,
+    agents,
     mcpServers,
     issues,
   };
@@ -187,7 +244,9 @@ function collect() {
     }
   }
   const kitInfo = { name: kit.data.name || 'agent-kit', version: kit.data.version || '?', root: KIT_ROOT };
-  return report(kitInfo, skills, inspectServers(kit.data), issues);
+  const vendor = inspectVendor(kit.data, issues);
+  const agents = inspectAgents(kit.data, issues);
+  return report(kitInfo, skills, inspectServers(kit.data), issues, vendor, agents);
 }
 
 function formatText(r) {
@@ -198,6 +257,14 @@ function formatText(r) {
   if (r.skills.length) {
     lines.push('', 'Скилы:');
     for (const s of r.skills) lines.push(`${ICON[s.status]} ${s.name} — ${short(s.description || '(нет описания)')}`);
+  }
+  if (r.vendor?.total) {
+    lines.push('', `Внешние скилы (vendor, skillOverrides name-only): ${r.vendor.ok} из ${r.vendor.total} на закреплённых коммитах.`);
+    for (const s of r.vendor.skills) lines.push(`${s.status === 'ok' ? ICON.ok : ICON.warning} ${s.name} — ${short(s.when || s.repo)}`);
+  }
+  if (r.agents?.length) {
+    lines.push('', 'Субагенты:');
+    for (const a of r.agents) lines.push(`· ${a.name} — ${short(a.description || '(нет описания)')}`);
   }
   if (r.mcpServers.length) {
     lines.push('', 'MCP-серверы:');

@@ -1,6 +1,9 @@
 .claude/skills/
+.claude/agents/
 .claude/settings.local.json
 .mcp.json
 node_modules/
 .DS_Store
 .logs/
+vendor/skills/
+pilot/.cache/

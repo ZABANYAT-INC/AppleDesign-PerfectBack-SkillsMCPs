@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 // Установщик agent-kit.
 //   node scripts/install.mjs claude-code [--scope project|user] [--project <папка>] [--copy] [--uninstall] [--dry-run] [--claude-bin <путь>]
-// Ставит скилы (ссылки или копии), MCP-серверы и хуки маршрутизатора.
-// Повторный запуск безопасен: своё обновляет, чужое не трогает, ссылки на удалённые из набора скилы убирает.
+// Ставит скилы (свои и внешние из vendor/, ссылки или копии), субагентов, MCP-серверы, хуки и skillOverrides.
+// Повторный запуск безопасен: своё обновляет, чужое не трогает, удалённое из набора убирает.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { toolchainProblems } from './lib/common.mjs';
+import { LOCK_FILE, VENDOR_DIR, lockedSkills, readLock, skillState } from './vendor.mjs';
 
 const KIT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MARKER = '.agent-kit-managed';
+const AGENTS_MANIFEST = '.agent-kit-agents.json';
+const MCP_MARK = ['AGENT_KIT', 'managed'];
 const IS_WINDOWS = process.platform === 'win32';
 
 const PLANNED = {
@@ -27,16 +32,18 @@ const HELP = `Установка agent-kit.
   node scripts/install.mjs claude-code [параметры]
 
 Параметры:
-  --scope project|user   project (по умолчанию): <проект>/.claude/skills, <проект>/.mcp.json,
-                         хуки — в <проект>/.claude/settings.local.json
-                         user: ~/.claude/skills, «claude mcp add --scope user», хуки — в ~/.claude/settings.json
-                         (перед правкой — копия в ~/.claude/backups)
+  --scope project|user   project (по умолчанию): <проект>/.claude/skills и agents, <проект>/.mcp.json,
+                         хуки и skillOverrides — в <проект>/.claude/settings.local.json
+                         user: ~/.claude/skills и agents, «claude mcp add --scope user», хуки и skillOverrides —
+                         в ~/.claude/settings.json (перед правкой — копия в ~/.claude/backups)
   --project <папка>      папка проекта для --scope project (по умолчанию текущая)
-  --copy                 копировать скилы вместо символических ссылок
+  --copy                 копировать скилы вместо символических ссылок (субагенты всегда копируются:
+                         в них подставляется путь к набору)
   --uninstall            удалить установленное этим набором
   --dry-run              только показать план, ничего не менять
   --claude-bin <путь>    путь к claude CLI (по умолчанию claude из PATH)
 
+Внешние скилы (vendor/vendor.lock.json) сначала скачать: node scripts/vendor.mjs.
 В планах: ${Object.keys(PLANNED).join(', ')}.`;
 
 const state = { changes: 0, warnings: [], errors: [] };
@@ -117,30 +124,93 @@ function stableNode() {
   return process.execPath;
 }
 
+// Node, которым будут работать хуки и MCP, и pnpm рядом с ним: версия под профили, архитектура, путь с версией (nvm…).
+function nodeProblems() {
+  const problems = toolchainProblems().map((problem) => problem.text);
+  // nvm, fnm, volta, asdf, mise: путь к node содержит версию — после её удаления хуки и MCP перестанут запускаться.
+  if (/[\\/](\.nvm[\\/]versions|fnm[\\/]node-versions|\.volta[\\/]tools|\.asdf[\\/]installs|mise[\\/]installs)[\\/]/.test(stableNode())) {
+    problems.push(`хуки и MCP будут запускаться через ${stableNode()} — после смены или удаления этой версии Node повторите установку`);
+  }
+  return problems;
+}
+
 const expand = (value) =>
   typeof value === 'string' && value.includes('${KIT_ROOT}') ? path.normalize(value.replaceAll('${KIT_ROOT}', KIT_ROOT)) : value;
 
+// npx рядом с тем же node (тот же Node и npm, что у установщика); если его нет — из PATH.
+function stableNpx() {
+  const npx = path.join(path.dirname(stableNode()), IS_WINDOWS ? 'npx.cmd' : 'npx');
+  return fs.existsSync(npx) ? npx : 'npx';
+}
+
+function resolveCommand(command) {
+  if (command === 'node') return stableNode();
+  if (command === 'npx') return stableNpx();
+  return expand(command);
+}
+
+// Метка AGENT_KIT=managed в env отличает наши серверы от чужих с тем же именем
+// (у npx-серверов нет пути внутри набора, по которому их можно узнать).
 function resolveServer(config) {
   const server = {
     type: 'stdio',
-    command: config.command === 'node' ? stableNode() : expand(config.command),
+    command: resolveCommand(config.command),
     args: (config.args || []).map(expand),
   };
   const env = Object.fromEntries(Object.entries(config.env || {}).map(([key, value]) => [key, expand(value)]));
-  if (Object.keys(env).length) server.env = env;
+  env[MCP_MARK[0]] = MCP_MARK[1];
+  server.env = env;
   return server;
+}
+
+// Внешние скилы из замка: в списке установки только скачанные (node scripts/vendor.mjs).
+function loadVendor(ownNames) {
+  if (!fs.existsSync(LOCK_FILE)) return { skills: [], names: [], problems: [] };
+  const locked = lockedSkills(readLock());
+  const problems = {};
+  const skills = [];
+  for (const skill of locked) {
+    if (ownNames.has(skill.name)) throw new Error(`внешний скил ${skill.name} совпадает по имени со своим скилом набора`);
+    const status = skillState(skill);
+    if (status !== 'ok') (problems[status] ??= []).push(skill.name);
+    if (status === 'ok' || status === 'stale') skills.push({ name: skill.name, source: path.join(VENDOR_DIR, skill.name), vendor: true });
+  }
+  const label = { missing: 'не скачаны', stale: 'скачан другой коммит', broken: 'SKILL.md с другим именем' };
+  const grouped = Object.entries(problems).map(([status, names]) =>
+    names.length === locked.length ? `${label[status]} все (${names.length})` : `${label[status]}: ${names.join(', ')}`,
+  );
+  return { skills, names: locked.map((skill) => skill.name), problems: grouped };
+}
+
+// Субагенты: agents/<name>.md, имя — из frontmatter; {kit} в тексте → путь к набору.
+function loadAgents(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((file) => file.endsWith('.md'))
+    .sort()
+    .map((file) => {
+      const source = path.join(dir, file);
+      const text = fs.readFileSync(source, 'utf8');
+      const name = /^---\r?\n[\s\S]*?^name:\s*["']?([^"'\r\n]+?)["']?\s*$/m.exec(text)?.[1];
+      if (!name || !/^[a-z0-9-]+$/.test(name)) throw new Error(`${path.relative(KIT_ROOT, source)}: нет name во frontmatter (строчные буквы, цифры, дефисы)`);
+      if (`${name}.md` !== file) throw new Error(`${path.relative(KIT_ROOT, source)}: имя файла должно быть ${name}.md`);
+      return { name, file, source, content: text.replaceAll('{kit}', KIT_ROOT) };
+    });
 }
 
 function loadKit() {
   const kit = JSON.parse(fs.readFileSync(path.join(KIT_ROOT, 'kit.json'), 'utf8'));
   const skillsDir = path.join(KIT_ROOT, kit.skillsDir || 'skills');
-  const skills = fs
+  const own = fs
     .readdirSync(skillsDir)
     .filter((name) => !name.startsWith('.') && fs.existsSync(path.join(skillsDir, name, 'SKILL.md')))
     .sort()
     .map((name) => ({ name, source: path.join(skillsDir, name) }));
+  const vendor = loadVendor(new Set(own.map((skill) => skill.name)));
   const servers = Object.fromEntries(Object.entries(kit.mcpServers || {}).map(([name, config]) => [name, resolveServer(config)]));
-  return { kit, skills, servers, hooks: resolveHooks(kit.hooks) };
+  const agents = loadAgents(path.join(KIT_ROOT, kit.agentsDir || 'agents'));
+  return { kit, skills: [...own, ...vendor.skills], vendor, agents, servers, hooks: resolveHooks(kit.hooks) };
 }
 
 // Хуки из kit.json → формат settings.json: { Событие: [{ matcher?, hooks: [{ type, command, timeout }] }] }.
@@ -191,12 +261,17 @@ function samePath(a, b) {
 }
 
 function isOurServer(config) {
+  if (config?.env?.[MCP_MARK[0]] === MCP_MARK[1]) return true;
   const parts = [config?.command, ...(Array.isArray(config?.args) ? config.args : [])];
   return parts.some((part) => typeof part === 'string' && path.isAbsolute(part) && isInside(part));
 }
 
+// Наш хук — тот, в команде которого есть путь внутри набора (в кавычках или без; симлинки раскрываются).
 function isOurHook(hook) {
-  return typeof hook?.command === 'string' && (hook.command.includes(KIT_ROOT) || hook.command.includes(ROOT_REAL));
+  if (typeof hook?.command !== 'string') return false;
+  if (hook.command.includes(KIT_ROOT) || hook.command.includes(ROOT_REAL)) return true;
+  const tokens = [...hook.command.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+  return tokens.some((token) => path.isAbsolute(token) && isInside(token));
 }
 
 function sameServer(a, b) {
@@ -241,8 +316,10 @@ function removeOwned(dest, own) {
 
 // --- Скилы -------------------------------------------------------------------
 
+// Возвращает имена убранных внешних скилов (их skillOverrides тоже надо убрать).
 function syncSkills(destDir, skills, opts) {
   const wanted = new Set(skills.map((skill) => skill.name));
+  const removedVendor = [];
   let entries = [];
   try {
     entries = fs.readdirSync(destDir);
@@ -255,8 +332,9 @@ function syncSkills(destDir, skills, opts) {
     if (own.kind !== 'link' && own.kind !== 'copy') continue;
     if (!opts.uninstall && wanted.has(entry)) continue;
     act(opts, `убрать скил ${entry} (${own.kind === 'link' ? 'ссылка' : 'копия'}) из ${destDir}`, () => removeOwned(dest, own));
+    if (isInside(own.kind === 'link' ? own.target : own.source, canonical(VENDOR_DIR))) removedVendor.push(entry);
   }
-  if (opts.uninstall) return;
+  if (opts.uninstall) return removedVendor;
   for (const skill of skills) {
     const dest = path.join(destDir, skill.name);
     const own = ownership(dest);
@@ -284,6 +362,83 @@ function syncSkills(destDir, skills, opts) {
         fs.symlinkSync(skill.source, dest, IS_WINDOWS ? 'junction' : 'dir');
       });
     }
+  }
+  return removedVendor;
+}
+
+// --- Субагенты ----------------------------------------------------------------
+// Копии agents/*.md (с подставленным путём к набору) лежат плоско в .claude/agents — так их видит любая версия
+// Claude Code. Чьи они — записано в манифесте .agent-kit-agents.json рядом: файл, источник, sha256 записанного.
+// Файлы не из манифеста — чужие, их не трогаем.
+
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+function readAgentsManifest(dir) {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, AGENTS_MANIFEST), 'utf8'));
+    if (manifest?.kit === 'agent-kit' && manifest.files && typeof manifest.files === 'object') return manifest;
+  } catch {
+    // манифеста нет — наших агентов здесь нет
+  }
+  return { kit: 'agent-kit', files: {} };
+}
+
+function syncAgents(dir, agents, opts) {
+  const manifest = readAgentsManifest(dir);
+  const files = { ...manifest.files };
+  const wanted = new Map(opts.uninstall ? [] : agents.map((agent) => [agent.file, agent]));
+  let dirty = false;
+  const write = (fn) => {
+    fn();
+    dirty = true;
+  };
+  for (const file of Object.keys(files)) {
+    if (wanted.has(file)) continue;
+    const dest = path.join(dir, file);
+    if (!fs.existsSync(dest)) {
+      if (!opts.dryRun) write(() => delete files[file]);
+      continue;
+    }
+    act(opts, `убрать субагента ${file.replace(/\.md$/, '')} из ${dir}`, () =>
+      write(() => {
+        fs.rmSync(dest, { force: true });
+        delete files[file];
+      }),
+    );
+  }
+  for (const [file, agent] of wanted) {
+    const dest = path.join(dir, file);
+    const exists = fs.existsSync(dest);
+    const current = exists ? fs.readFileSync(dest, 'utf8') : null;
+    if (exists && !files[file] && current !== agent.content) {
+      warn(`пропускаю субагента ${dest}: там чужой файл с тем же именем`);
+      continue;
+    }
+    if (current === agent.content) {
+      if (files[file]?.sha256 !== sha256(agent.content) && !opts.dryRun) write(() => (files[file] = { source: agent.source, sha256: sha256(agent.content) }));
+      info(`субагент ${agent.name} уже установлен`);
+      continue;
+    }
+    const edited = exists && files[file]?.sha256 && sha256(current) !== files[file].sha256;
+    act(opts, `${exists ? 'обновить' : 'установить'} субагента ${agent.name} → ${dest}${edited ? ' (локальные правки сохраню в .bak)' : ''}`, () =>
+      write(() => {
+        fs.mkdirSync(dir, { recursive: true });
+        if (edited) fs.writeFileSync(`${dest}.agent-kit.bak`, current);
+        fs.writeFileSync(dest, agent.content);
+        files[file] = { source: agent.source, sha256: sha256(agent.content) };
+      }),
+    );
+  }
+  if (!dirty || opts.dryRun) return;
+  const manifestFile = path.join(dir, AGENTS_MANIFEST);
+  try {
+    if (Object.keys(files).length) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(manifestFile, `${JSON.stringify({ kit: 'agent-kit', root: KIT_ROOT, files }, null, 2)}\n`);
+    } else fs.rmSync(manifestFile, { force: true });
+  } catch (error) {
+    state.errors.push(`${manifestFile}: ${error.message}`);
+    console.error(`✗ ${manifestFile}: ${error.message}`);
   }
 }
 
@@ -372,7 +527,7 @@ function syncUserMcp(servers, opts) {
   }
 }
 
-// --- Хуки: settings.local.json проекта или ~/.claude/settings.json -----------
+// --- Хуки и skillOverrides: settings.local.json проекта или ~/.claude/settings.json
 
 const hookKeys = (hooks, onlyOurs) =>
   Object.entries(hooks && typeof hooks === 'object' ? hooks : {})
@@ -385,7 +540,31 @@ const hookKeys = (hooks, onlyOurs) =>
     )
     .sort();
 
-function syncHooks(file, hooks, opts, { backup = false } = {}) {
+// skillOverrides: внешним скилам — "name-only" (в контексте только имя; когда звать, подсказывают модули).
+// Ключ, который пользователь уже выставил сам, не трогаем; при удалении убираем только наши "name-only".
+const OVERRIDE = 'name-only';
+
+function planOverrides(current, names, removed, opts) {
+  const overrides = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {};
+  const changes = [];
+  for (const name of opts.uninstall ? [...names, ...removed] : removed) {
+    if (overrides[name] === OVERRIDE) {
+      delete overrides[name];
+      changes.push(`-${name}`);
+    }
+  }
+  if (!opts.uninstall) {
+    for (const name of names) {
+      if (overrides[name] === undefined) {
+        overrides[name] = OVERRIDE;
+        changes.push(`+${name}`);
+      } else if (overrides[name] !== OVERRIDE) info(`skillOverrides.${name} = "${overrides[name]}" — выбор пользователя, не трогаю`);
+    }
+  }
+  return { overrides, changes };
+}
+
+function syncSettings(file, { hooks, overrideNames, removedOverrides }, opts, { backup = false } = {}) {
   let raw = null;
   let settings = {};
   if (fs.existsSync(file)) {
@@ -394,37 +573,50 @@ function syncHooks(file, hooks, opts, { backup = false } = {}) {
       settings = JSON.parse(raw);
     } catch (error) {
       state.errors.push(`${file}: ${error.message}`);
-      console.error(`✗ ${file} не читается как JSON (${error.message}) — хуки не трогаю`);
+      console.error(`✗ ${file} не читается как JSON (${error.message}) — хуки и skillOverrides не трогаю`);
       return;
     }
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
       state.errors.push(`${file}: ожидался объект JSON`);
-      console.error(`✗ ${file}: ожидался объект JSON — хуки не трогаю`);
+      console.error(`✗ ${file}: ожидался объект JSON — хуки и skillOverrides не трогаю`);
       return;
     }
   }
+  const next = { ...settings };
+  const parts = [];
+
+  // Хуки
   const wanted = opts.uninstall ? [] : hookKeys(hooks, false);
   if (JSON.stringify(hookKeys(settings.hooks, true)) === JSON.stringify(wanted)) {
     if (wanted.length) info(`хуки уже подключены в ${file}`);
-    return;
-  }
-  const next = { ...settings };
-  const merged = {};
-  for (const [event, groups] of Object.entries(settings.hooks && typeof settings.hooks === 'object' ? settings.hooks : {})) {
-    if (!Array.isArray(groups)) {
-      merged[event] = groups;
-      continue;
+  } else {
+    const merged = {};
+    for (const [event, groups] of Object.entries(settings.hooks && typeof settings.hooks === 'object' ? settings.hooks : {})) {
+      if (!Array.isArray(groups)) {
+        merged[event] = groups;
+        continue;
+      }
+      const kept = groups
+        .map((group) => (Array.isArray(group?.hooks) ? { ...group, hooks: group.hooks.filter((hook) => !isOurHook(hook)) } : group))
+        .filter((group) => !Array.isArray(group?.hooks) || group.hooks.length);
+      if (kept.length) merged[event] = kept;
     }
-    const kept = groups
-      .map((group) => (Array.isArray(group?.hooks) ? { ...group, hooks: group.hooks.filter((hook) => !isOurHook(hook)) } : group))
-      .filter((group) => !Array.isArray(group?.hooks) || group.hooks.length);
-    if (kept.length) merged[event] = kept;
+    if (!opts.uninstall) for (const [event, groups] of Object.entries(hooks)) merged[event] = [...(merged[event] || []), ...groups];
+    if (Object.keys(merged).length) next.hooks = merged;
+    else delete next.hooks;
+    parts.push(`${opts.uninstall ? 'убрать' : 'подключить'} хуки ${Object.keys(hooks).join(', ')}`);
   }
-  if (!opts.uninstall) for (const [event, groups] of Object.entries(hooks)) merged[event] = [...(merged[event] || []), ...groups];
-  if (Object.keys(merged).length) next.hooks = merged;
-  else delete next.hooks;
-  const events = Object.keys(hooks).join(', ');
-  act(opts, `${file}: ${opts.uninstall ? 'убрать' : 'подключить'} хуки ${events}`, () => {
+
+  // skillOverrides
+  const { overrides, changes } = planOverrides(settings.skillOverrides, overrideNames, removedOverrides, opts);
+  if (changes.length) {
+    if (Object.keys(overrides).length) next.skillOverrides = overrides;
+    else delete next.skillOverrides;
+    parts.push(`skillOverrides ${changes.join(' ')}`);
+  } else if (overrideNames.length && !opts.uninstall) info(`skillOverrides для внешних скилов уже выставлены в ${file}`);
+
+  if (!parts.length) return;
+  act(opts, `${file}: ${parts.join('; ')}`, () => {
     if (backup && raw !== null) {
       const dir = path.join(path.dirname(file), 'backups');
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -455,7 +647,7 @@ try {
 } catch (error) {
   fail(`не читается набор: ${error.message}`);
 }
-const { kit, skills, servers, hooks } = loaded;
+const { kit, skills, vendor, agents, servers, hooks } = loaded;
 
 if (opts.scope === 'project' && !(fs.existsSync(opts.project) && fs.statSync(opts.project).isDirectory())) {
   fail(`нет папки проекта ${opts.project}`);
@@ -463,16 +655,31 @@ if (opts.scope === 'project' && !(fs.existsSync(opts.project) && fs.statSync(opt
 
 const where = opts.scope === 'user' ? 'глобально (~/.claude)' : `проект ${opts.project}`;
 console.log(`agent-kit ${kit.version} → Claude Code, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
+const ownSkills = skills.filter((skill) => !skill.vendor).map((skill) => skill.name);
 console.log(
-  `Скилы: ${skills.map((s) => s.name).join(', ') || 'нет'}. MCP: ${Object.keys(servers).join(', ') || 'нет'}. Хуки: ${Object.keys(hooks).join(', ') || 'нет'}.`,
+  [
+    `Скилы: ${ownSkills.join(', ') || 'нет'}; внешние: ${vendor.skills.length} из ${vendor.names.length} (skillOverrides: name-only)`,
+    `Субагенты: ${agents.map((agent) => agent.name).join(', ') || 'нет'}`,
+    `MCP: ${Object.keys(servers).join(', ') || 'нет'}`,
+    `Хуки: ${Object.keys(hooks).join(', ') || 'нет'}.`,
+  ].join('. '),
 );
+if (vendor.problems.length && !opts.uninstall) {
+  warn(`внешние скилы: ${vendor.problems.join('; ')} — запустите node "${path.join(KIT_ROOT, 'scripts', 'vendor.mjs')}" и повторите установку`);
+}
+if (!opts.uninstall) for (const problem of nodeProblems()) warn(problem);
 
-const skillsDir = opts.scope === 'user' ? path.join(os.homedir(), '.claude', 'skills') : path.join(opts.project, '.claude', 'skills');
-syncSkills(skillsDir, skills, opts);
+const claudeDir = opts.scope === 'user' ? path.join(os.homedir(), '.claude') : path.join(opts.project, '.claude');
+const removedVendor = syncSkills(path.join(claudeDir, 'skills'), skills, opts);
+syncAgents(path.join(claudeDir, 'agents'), agents, opts);
 if (opts.scope === 'user') syncUserMcp(servers, opts);
 else syncProjectMcp(opts.project, servers, opts);
-if (opts.scope === 'user') syncHooks(path.join(os.homedir(), '.claude', 'settings.json'), hooks, opts, { backup: true });
-else syncHooks(path.join(opts.project, '.claude', 'settings.local.json'), hooks, opts);
+syncSettings(
+  path.join(claudeDir, opts.scope === 'user' ? 'settings.json' : 'settings.local.json'),
+  { hooks, overrideNames: opts.uninstall ? vendor.names : vendor.skills.map((skill) => skill.name), removedOverrides: removedVendor },
+  opts,
+  { backup: opts.scope === 'user' },
+);
 
 console.log('');
 const warnings = state.warnings.length ? ` Предупреждений: ${state.warnings.length}.` : '';
@@ -482,8 +689,8 @@ else console.log(`${opts.dryRun ? 'План' : 'Готово'}: изменени
 if (!opts.uninstall && !opts.dryRun && !state.errors.length) {
   console.log(
     opts.scope === 'user'
-      ? 'Дальше: claude mcp get agent-kit — сервер должен быть в списке; в любом проекте спросите «Проверь сборку».'
-      : `Дальше: cd "${opts.project}" && claude — одобрите сервер agent-kit из .mcp.json; маршрутизатор пишет журнал в ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
+      ? `Дальше: перезапустите Claude Code; claude mcp list — серверы ${Object.keys(servers).join(', ')} должны быть Connected; /agents — субагенты набора. Журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`
+      : `Дальше: cd "${opts.project}" && claude — одобрите серверы из .mcp.json (${Object.keys(servers).join(', ')}); журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
   );
 }
 process.exitCode = state.errors.length ? 1 : 0;

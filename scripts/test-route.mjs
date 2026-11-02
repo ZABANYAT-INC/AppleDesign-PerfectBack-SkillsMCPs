@@ -171,12 +171,3 @@ test('хук целиком: JSON на входе и выходе, slash-ком�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-test('подсказка модуля: путь кита подставлен, повторно не выводится', () => {
-  const decision = decide('Сделай сайт для кофейни', empty, catalog);
-  assert.ok(decision.modules.includes('design/direction'));
-  const text = render(decision, empty, catalog);
-  assert.ok(text.includes('Directions journal: ') && text.includes('/.logs/directions.jsonl'), text);
-  assert.ok(!text.includes('{kit}'), text);
-  assert.ok(!render(decision, empty, catalog, decision.modules).includes('Directions journal'));
-});

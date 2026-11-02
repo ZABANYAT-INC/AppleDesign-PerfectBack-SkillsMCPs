@@ -18,11 +18,14 @@
     },
     "architecture/astro": {
       "title": "рецепт «Витрина»: Astro 7, острова, GSAP, three.js",
-      "tokens": 916
+      "tokens": 1218
     },
     "architecture/next": {
       "title": "рецепт «Приложение»: Next.js 16, React 19, shadcn/ui",
-      "tokens": 815
+      "tokens": 1086,
+      "skills": [
+        "vercel-react-best-practices"
+      ]
     },
     "architecture/debug": {
       "title": "отладка: воспроизвести → тест → исправить → проверить",
@@ -30,7 +33,7 @@
     },
     "design/direction": {
       "title": "бриф → 2–3 направления → референсы → токен-план",
-      "tokens": 744,
+      "tokens": 787,
       "note": "Directions journal: {kit}/.logs/directions.jsonl (create it if missing)."
     },
     "design/tokens": {
@@ -39,27 +42,45 @@
     },
     "design/critique": {
       "title": "признаки слопа и цикл критики по скриншотам",
-      "tokens": 650
+      "tokens": 730,
+      "skills": [
+        "web-design-guidelines"
+      ]
     },
     "motion/core": {
       "title": "уровни L0–L4, правила производительности",
-      "tokens": 851
+      "tokens": 851,
+      "skills": [
+        "animation-performance",
+        "gsap-performance"
+      ]
     },
     "motion/micro": {
       "title": "L1: hover, нажатие, фокус",
-      "tokens": 617
+      "tokens": 617,
+      "skills": [
+        "review-animations"
+      ]
     },
     "motion/transitions": {
       "title": "L2: появления, stagger, View Transitions",
-      "tokens": 672
+      "tokens": 672,
+      "skills": [
+        "gsap-react",
+        "review-animations"
+      ]
     },
     "motion/scroll-story": {
       "title": "L3: ScrollTrigger, закрепление, скраб видео и кадров",
-      "tokens": 912
+      "tokens": 912,
+      "skills": [
+        "gsap-scrolltrigger",
+        "gsap-react"
+      ]
     },
     "3d/pipeline": {
       "title": "сжатие моделей, бюджеты, постеры",
-      "tokens": 752
+      "tokens": 858
     },
     "3d/runtime": {
       "title": "three.js и R3F: рендер по требованию, LOD, фоллбеки",
@@ -67,7 +88,10 @@
     },
     "ux/core": {
       "title": "состояния, обратная связь, доступность, INP",
-      "tokens": 796
+      "tokens": 873,
+      "skills": [
+        "a11y-debugging"
+      ]
     },
     "backend/astro": {
       "title": "Astro: серверные маршруты, Actions, Better Auth, Drizzle",
@@ -79,11 +103,16 @@
     },
     "audit/core": {
       "title": "аудит скорости и доступности, формат AUDIT.md",
-      "tokens": 998
+      "tokens": 1064,
+      "skills": [
+        "debug-optimize-lcp",
+        "a11y-debugging",
+        "chrome-devtools"
+      ]
     },
     "ship/checklist": {
       "title": "деплой, бюджеты Lighthouse CI, заголовки, SEO",
-      "tokens": 1175
+      "tokens": 1263
     }
   },
   "checks": {
@@ -93,13 +122,15 @@
     },
     "check-all": {
       "script": "check-all.mjs",
-      "text": "typecheck + lint + unit tests green"
+      "text": "typecheck + lint + slop-lint + boundaries + unit tests green"
     },
     "click-audit": {
       "script": "click-audit.mjs",
       "text": "every interactive element clicked in Playwright: target size, name, focus, response"
     },
     "screenshots": {
+      "script": "click-audit.mjs",
+      "args": "--shots",
       "text": "screenshots at 375/768/1440 px reviewed"
     },
     "slop-lint": {
@@ -120,9 +151,12 @@
       "text": "60 fps on a mid laptop, poster fallback works"
     },
     "types-tests": {
-      "text": "typecheck + tests green"
+      "script": "check-all.mjs",
+      "text": "typecheck + lint + unit tests green"
     },
     "e2e": {
+      "script": "check-all.mjs",
+      "args": "--only e2e",
       "text": "Playwright e2e for key flows green"
     },
     "lighthouse": {
@@ -130,10 +164,23 @@
       "text": "Lighthouse mobile: Performance ≥ 90, Accessibility and SEO ≥ 95"
     },
     "axe": {
-      "text": "axe: no serious or critical violations"
+      "script": "click-audit.mjs",
+      "text": "axe: no serious or critical violations (click-audit runs axe on every page)"
     },
     "headers": {
       "text": "security headers (CSP), 404 and 500 pages"
+    },
+    "design-review": {
+      "agent": "design-critic",
+      "text": "design-critic subagent reviewed the screenshots against DESIGN.md"
+    },
+    "perf-audit": {
+      "agent": "perf-a11y-auditor",
+      "text": "perf-a11y-auditor subagent: Lighthouse + click-audit + axe explained"
+    },
+    "code-review": {
+      "agent": "code-reviewer",
+      "text": "code-reviewer subagent reviewed the diff"
     }
   },
   "presets": [
@@ -261,7 +308,8 @@
       "checks": [
         "check-all",
         "click-audit",
-        "screenshots"
+        "screenshots",
+        "design-review"
       ],
       "combine": [
         "motion",
@@ -332,7 +380,8 @@
       "skip": "backend and 3d modules",
       "checks": [
         "slop-lint",
-        "screenshots"
+        "screenshots",
+        "design-review"
       ],
       "combine": [
         "section",
@@ -605,7 +654,8 @@
       "skip": "motion and 3d modules",
       "checks": [
         "types-tests",
-        "e2e"
+        "e2e",
+        "code-review"
       ],
       "combine": [
         "section",
@@ -726,12 +776,13 @@
       "load": [
         "audit/core"
       ],
-      "skip": "other modules — run the audit in a subagent",
+      "skip": "other modules — the audit runs in the subagent",
       "checks": [
         "lighthouse",
-        "axe"
+        "axe",
+        "perf-audit"
       ],
-      "note": "Run the audit in a subagent; bring back only the AUDIT.md summary (≤ 1k tokens).",
+      "note": "Delegate the measurement to the perf-a11y-auditor subagent; bring back only the AUDIT.md summary (≤ 1k tokens).",
       "combine": [
         "release"
       ]
@@ -780,7 +831,9 @@
       "checks": [
         "lighthouse",
         "e2e",
-        "headers"
+        "headers",
+        "perf-audit",
+        "code-review"
       ],
       "combine": [
         "audit"

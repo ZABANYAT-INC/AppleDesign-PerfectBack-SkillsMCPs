@@ -34,10 +34,10 @@ hover (where hover exists), active/pressed, focus-visible, disabled, loading —
 - Motion respects reduced motion (`motion/core`).
 
 ## Click audit (automated)
-Run the click-audit check when available. Otherwise with Playwright: collect every `a, button, [role=button], input, select, textarea, summary`; for each check visible size ≥ 24 px, accessible name, visible focus ring after Tab, cursor, and that clicking changes something (navigation, DOM, network) without console errors. Add `@axe-core/playwright` for WCAG checks:
+Run `node <kit>/scripts/click-audit.mjs` (`<kit>` = the agent-kit root from the route hint; `--serve preview` builds and serves the project itself, `--pages /,/pricing` for more routes): it clicks every control on 375/768/1440 px, runs axe, saves screenshots to `.logs/click-audit/` and prints a short list of problems. Without it, with Playwright: collect every `a, button, [role=button], input, select, textarea, summary`; for each check visible size ≥ 24 px, accessible name, visible focus ring after Tab, cursor, and that clicking changes something (navigation, DOM, network) without console errors. Add `@axe-core/playwright` for WCAG checks:
 ```ts
 import AxeBuilder from '@axe-core/playwright';
 const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
 expect(violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? ''))).toEqual([]);
 ```
-Screenshots at 375, 768 and 1440 px for every new page or block.
+Screenshots at 375, 768 and 1440 px for every new page or block (`click-audit.mjs --shots`).

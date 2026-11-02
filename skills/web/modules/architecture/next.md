@@ -4,12 +4,13 @@ SaaS, dashboards, accounts, complex forms, realtime. Marketing pages of the same
 
 ## Scaffold
 ```bash
-pnpm create next-app@latest <name> --ts --tailwind --app --src-dir --import-alias "@/*" --use-pnpm
-pnpm dlx shadcn@latest init        # then: pnpm dlx shadcn@latest add button input form dialog …
-pnpm add zod
-pnpm add -D @biomejs/biome vitest @playwright/test knip dependency-cruiser
+node <kit>/scripts/scaffold.mjs next <folder> --title "…" --description "…" --lang ru
 ```
-Pick Biome (or no linter, then add Biome) — `next lint` no longer exists in Next.js 16. Turbopack is the default for `dev` and `build`. Requirements: Node ≥ 20.9, TypeScript ≥ 5.1.
+`<kit>` is the agent-kit root (full paths are in the route hint and the session's `Kit scripts:` line). The script runs pinned `create-next-app` (TypeScript, Tailwind 4, App Router, `src/`, `@/*`, Biome, pnpm) in a temp folder and moves files in without overwriting `PROJECT.md`, `DESIGN.md`, `.claude/` or `.mcp.json`. It runs `shadcn init` and moves shadcn into `src/shared/ui`, `src/shared/lib` (components.json aliases point there, so `shadcn add` lands in the right layer), adds the shadcn MCP to `.mcp.json`, dependency-cruiser, knip, Vitest, Playwright + axe with a smoke test, README, a git commit, then runs check-all.
+- Add components with `pnpm dlx shadcn@latest add button input form dialog …`; they arrive in `src/shared/ui`.
+- Zod is not preinstalled: `pnpm add zod` together with the first boundary (form, action, env, webhook).
+- `next lint` no longer exists in Next.js 16; Biome is the linter. Turbopack is the default for `dev` and `build`. Requirements: Node ≥ 20.9, TypeScript ≥ 5.1.
+- Next.js docs for the installed version ship in `node_modules/next/dist/docs/`; the generated `AGENTS.md` points there. Read them before using an API you are unsure about — they beat memory. Other libraries: context7 MCP.
 
 ## Structure
 ```text
@@ -41,4 +42,5 @@ proxy.ts              optimistic redirects (replaces middleware.ts in Next.js 16
 First-load JS per route ≤ 170 KB gzip for app screens, ≤ 120 KB for marketing pages; LCP ≤ 2.5 s; INP ≤ 200 ms; CLS ≤ 0.1.
 
 ## Commands
-`pnpm dev` · `pnpm build && pnpm start` · `pnpm tsc --noEmit` · `pnpm biome check --write` · `pnpm vitest run` · `pnpm playwright test`
+`pnpm dev` · `pnpm build && pnpm start` · all rails: `node <kit>/scripts/check-all.mjs` (`--full` adds knip and e2e) · single steps: `pnpm tsc --noEmit` · `pnpm biome check --write` · `pnpm vitest run` · `pnpm playwright test`
+- React and Next.js performance rules (waterfalls, bundle size, re-renders): invoke the `vercel-react-best-practices` skill when optimizing.

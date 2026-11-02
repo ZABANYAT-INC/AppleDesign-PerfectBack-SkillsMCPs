@@ -9,20 +9,15 @@ Add 3D only when it strengthens the product (physical goods, spaces, configurato
 
 ## Optimize every model
 ```bash
-npx @gltf-transform/cli inspect in.glb                       # size, meshes, textures, draw calls
-npx @gltf-transform/cli optimize in.glb out.glb --compress meshopt --texture-compress webp --texture-size 2048
-# Draco instead of Meshopt when the loader setup already uses Draco:
-npx @gltf-transform/cli optimize in.glb out.glb --compress draco --texture-compress webp
-# KTX2 textures (GPU-compressed, lower VRAM) — needs KTX-Software installed:
-npx @gltf-transform/cli uastc in.glb out.glb   # or etc1s for smaller, lower-quality textures
+node <kit>/scripts/optimize-3d.mjs raw/hero.glb public/models/hero.glb            # hero object
+node <kit>/scripts/optimize-3d.mjs raw/car.glb public/models/car.glb --configurator --keep-parts
+node <kit>/scripts/optimize-3d.mjs public/models --check                            # inspect only, budgets as exit code
 ```
-`optimize` runs dedup, prune, weld, simplify, instance, resize and compression in one pass; individual commands exist when you need control. Check the result visually against the original before shipping.
-
-For R3F projects, turn the model into a typed component:
-```bash
-npx gltfjsx out.glb --transform --types --output src/widgets/hero-model/Model.tsx
-```
-`--transform` also compresses and usually cuts size by 70–90%.
+`<kit>` is the agent-kit root (full paths are in the route hint and the session's `Kit scripts:` line). The script runs pinned `@gltf-transform/cli optimize` (dedup, prune, weld, simplify, instance, Meshopt, WebP textures resized to 2048) and prints before/after: bytes, triangles, draw calls, textures with sizes, estimated VRAM and the loaders the file needs. It fails on a budget miss; logs go to `.logs/optimize-3d/`, never `public/`.
+- `--configurator`: 3 MB budget. `--keep-parts`: keeps named meshes and the node tree (no join, flatten or palette) so materials and parts stay addressable.
+- `--compress draco` when the loader setup already uses Draco; `--textures ktx2` for many or large textures (needs KTX-Software, `toktx`, on PATH); `--texture-size 1024` for mobile-only scenes.
+- R3F: `--jsx src/widgets/hero-model/Model.tsx` runs pinned `gltfjsx` on the optimized file and fixes the component (typed, no `three-stdlib` import, Biome-formatted).
+- Always compare the result with the original visually before shipping: simplify can eat thin parts and logos.
 
 ## Choosing a format and loader
 - Meshopt: fast decode, good default (`MeshoptDecoder`). Draco: smallest geometry, slower decode (`DRACOLoader`, decoder files self-hosted in `public/draco/`).

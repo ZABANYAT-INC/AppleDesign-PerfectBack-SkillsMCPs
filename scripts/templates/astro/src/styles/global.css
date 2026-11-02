@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+/* agent-kit: scaffold tokens — replace the values from DESIGN.md in the direction stage (design/tokens). */
+:root {
+  --bg: oklch(98.5% 0.004 95);
+  --fg: oklch(22% 0.02 260);
+  --surface: oklch(96% 0.006 95);
+  --muted: oklch(48% 0.015 260);
+  --accent: oklch(52% 0.14 255);
+  --accent-fg: oklch(99% 0.003 95);
+  --border: oklch(90% 0.008 95);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-surface: var(--surface);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-border: var(--border);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: var(--fg);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}

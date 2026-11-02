@@ -31,7 +31,8 @@ CMD ["node", "server.js"]
 ```
 
 ## Build and data
-- Clean install with the lockfile, `pnpm build`, check-all and e2e green against the production build.
+- Clean install with the lockfile, `pnpm build`, `node <kit>/scripts/check-all.mjs --full` green (types, lint, slop-lint, boundaries, unit, knip, e2e; `<kit>` = the agent-kit root from the route hint).
+- Before tagging: `node <kit>/scripts/lighthouse.mjs --pages /,…` and `node <kit>/scripts/click-audit.mjs --serve preview --pages /,…` green on every template page; or delegate both to the `perf-a11y-auditor` subagent, and the diff to `code-reviewer`.
 - Secrets live in the host's secret store; `.env*` is gitignored; `.env.example` lists every name. Production gets its own secrets, `BETTER_AUTH_URL` is the production origin.
 - Migrations run as a deploy step before traffic (`drizzle-kit migrate`); backups on; the app's DB user has no DDL rights in production unless it runs migrations.
 

@@ -4,16 +4,18 @@ Landings, product pages, brand sites, portfolios, blogs, catalogs. Every compone
 
 ## Scaffold
 ```bash
-pnpm create astro@latest <name> -- --template minimal --install --git
-pnpm astro add tailwind            # Tailwind 4 via the Vite plugin, src/styles/global.css with @import "tailwindcss"
-pnpm astro add sitemap
-pnpm add -D @biomejs/biome @astrojs/check typescript vitest @playwright/test knip dependency-cruiser
+node <kit>/scripts/scaffold.mjs astro <folder> --title "…" --description "…" --lang ru --site https://…
+```
+`<kit>` is the agent-kit root (full paths are in the route hint and the session's `Kit scripts:` line). The script runs pinned `create-astro` in a temp folder and moves files in without overwriting `PROJECT.md`, `DESIGN.md`, `.claude/` or `.mcp.json`. It adds Tailwind 4 (`src/styles/global.css`), sitemap and robots, `astro/tsconfigs/strictest` with TypeScript 6, Biome, dependency-cruiser, knip, Vitest, Playwright + axe with a smoke test, README, a git commit, then runs check-all. Add later, only when the brief needs it:
+```bash
 pnpm add gsap                      # motion L2+
 pnpm add three                     # 3D (L4) only
 pnpm astro add react               # only for islands that need client state or shadcn/ui
 pnpm astro add node                # server features on your own server (Docker); or: pnpm astro add cloudflare
 ```
-`tsconfig.json` extends `astro/tsconfigs/strictest`.
+- `AGENTS.md` from create-astro stays: start the dev server with `pnpm astro dev --background`; manage it with `astro dev status|logs|stop`. Under an agent Astro 7 backgrounds `astro dev` and `astro preview` by itself: the command prints the URL and exits, the server keeps running until `pnpm astro dev stop` / `pnpm astro preview stop`. Kit scripts and `playwright.config.ts` start their own foreground server (`--ignore-lock`, e2e on port 4329), so a running dev server never gets in their way.
+- Biome covers `src/` and configs (`public/` is excluded). In `.astro` files it sees only the frontmatter script, so unused-variable rules are off there — template usages are invisible to it.
+- Library docs newer than your training data: context7 MCP (`resolve-library-id` → `get-library-docs`), or docs.astro.build.
 
 ## Structure
 ```text
@@ -46,4 +48,4 @@ public/               files served as-is: favicons, posters, .glb models
 - LCP ≤ 2.0 s on a mid phone over 4G, CLS ≤ 0.05, INP ≤ 200 ms.
 
 ## Commands
-`pnpm dev` · `pnpm build && pnpm preview` · `pnpm astro check` · `pnpm biome check --write` · `pnpm vitest run` · `pnpm playwright test`
+`pnpm astro dev --background` · `pnpm build && pnpm preview` · all rails: `node <kit>/scripts/check-all.mjs` (`--full` adds knip and e2e) · single steps: `pnpm astro check` · `pnpm biome check --write` · `pnpm vitest run` · `pnpm playwright test`

@@ -1,0 +1,49 @@
+{
+  "$comment": "Чужие скилы на закреплённых коммитах. node scripts/vendor.mjs скачивает их в vendor/skills/<name> (вместе с лицензией), установщик подключает их рядом со своими и ставит skillOverrides: name-only — в контексте только имя, когда их звать, говорят модули и маршрутизатор. Рассмотрены и не взяты: pbakaus/impeccable (пересекается с design/*, запускает скачиваемый бинарник), microsoft/playwright-cli (нужен отдельный CLI; браузер закрывают click-audit и chrome-devtools MCP), vercel-labs/next-skills (переехали в Next.js: знания — в node_modules/next/dist/docs и AGENTS.md).",
+  "version": 1,
+  "sources": [
+    {
+      "repo": "greensock/gsap-skills",
+      "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+      "license": "MIT",
+      "licenseFile": "LICENSE",
+      "skills": [
+        { "name": "gsap-scrolltrigger", "path": "skills/gsap-scrolltrigger", "when": "motion L3 scroll stories: ScrollTrigger API, pinning, scrub, cleanup" },
+        { "name": "gsap-react", "path": "skills/gsap-react", "when": "GSAP inside React/Next: useGSAP, scoping, cleanup" },
+        { "name": "gsap-performance", "path": "skills/gsap-performance", "when": "janky GSAP animation: transforms, will-change, batching" }
+      ]
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "commit": "1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62",
+      "license": "MIT",
+      "licenseNote": "MIT per the repository README (no LICENSE file in the repository)",
+      "skills": [
+        { "name": "web-design-guidelines", "path": "skills/web-design-guidelines", "when": "UI review against Vercel Web Interface Guidelines" },
+        { "name": "vercel-react-best-practices", "path": "skills/react-best-practices", "when": "React/Next performance rules: waterfalls, bundle size, rerenders" }
+      ]
+    },
+    {
+      "repo": "ChromeDevTools/chrome-devtools-mcp",
+      "commit": "8d009e854f8aa55b1ec31628e836d4d4731b8ec8",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE",
+      "skills": [
+        { "name": "chrome-devtools", "path": "skills/chrome-devtools", "when": "driving the chrome-devtools MCP: navigate, snapshot, trace, network" },
+        { "name": "a11y-debugging", "path": "skills/a11y-debugging", "when": "accessibility debugging in a live page with DevTools" },
+        { "name": "debug-optimize-lcp", "path": "skills/debug-optimize-lcp", "when": "LCP too slow: trace, find the LCP element and its delays" }
+      ]
+    },
+    {
+      "repo": "emilkowalski/skills",
+      "commit": "f1090bec277140d02ed202440185ad9d02ac1490",
+      "license": "MIT",
+      "licenseFile": "LICENSE",
+      "skills": [
+        { "name": "animation-performance", "path": "skills/animation-performance", "when": "smooth UI animation: compositor-only properties, frame budget" },
+        { "name": "review-animations", "path": "skills/review-animations", "when": "reviewing motion quality: easing, duration, purpose" },
+        { "name": "apple-design", "path": "skills/apple-design", "when": "Apple-like product pages: restraint, typography, product-first motion" }
+      ]
+    }
+  ]
+}

@@ -59,6 +59,21 @@ Load at most 2–4 modules at a time. Module costs in tokens are in `catalog.jso
 3. Done = green checks + screenshots at 375, 768 and 1440 px that you actually looked at.
 4. Smallest thing that passes the checks (KISS, YAGNI). A new dependency needs a reason in Decisions.
 5. Short sessions: one task per session, /clear between tasks; long logs go to files and are read with grep.
-6. If the router says a module is "not written yet", use these rules plus current official docs (Context7 if connected).
+6. If the router says a module is "not written yet", use these rules plus current official docs (context7 MCP; Next.js: `node_modules/next/dist/docs/`).
 7. Talk to the user in their language; code, commits and file contents in English unless PROJECT.md says otherwise.
 8. Prompts starting with `/` and prompts containing `#noroute` are not routed.
+
+## 6. Kit tools
+Scripts live in the kit root, not in this skill folder; the route hint and the session line `Kit scripts: …` give their absolute paths. Every script takes `--help`, prints a short summary and writes full logs to the project's `.logs/`.
+| Script | Use |
+| --- | --- |
+| `scaffold.mjs astro\|next <folder>` | new project from the profile recipe with all rails, ends with check-all |
+| `check-all.mjs [--full]` | types, lint, slop-lint, boundaries, unit (+ knip, e2e); the Stop hook runs it before you finish |
+| `slop-lint.mjs` | anti-slop and token rules in the source |
+| `click-audit.mjs [--serve preview] [--shots]` | clicks every control at 375/768/1440, axe, screenshots |
+| `lighthouse.mjs [--pages /,/x]` | production build, mobile median of 3, profile budgets, what to fix first |
+| `optimize-3d.mjs in.glb out.glb` | glTF compression to budget, stats, optional R3F component |
+
+Subagents (read-only, return short reports): `design-critic` (screenshots vs DESIGN.md), `perf-a11y-auditor` (Lighthouse + click-audit + axe), `code-reviewer` (diff, boundaries, rails).
+External skills are listed by name only; the router names the ones that fit the task (GSAP, motion review, React performance, DevTools debugging). MCP: `chrome-devtools` (live browser, traces), `context7` (current library docs).
+Hooks: after each edit Biome formats and lints the file; before you finish, the Stop hook runs check-all and sends failures back — fix them, don't argue with them. `AGENT_KIT_RAILS=off` disables both.

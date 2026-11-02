@@ -26,6 +26,27 @@ for (const [id, module] of Object.entries(catalog.modules)) {
   rows.push([id, exists ? String(tokens) : '—', exists ? '' : 'не написан']);
 }
 
+// Проверки: скрипт или субагент должны существовать
+const KIT_ROOT = path.resolve(WEB_DIR, '..', '..');
+for (const [id, check] of Object.entries(catalog.checks ?? {})) {
+  if (check.script && !fs.existsSync(path.join(KIT_ROOT, 'scripts', check.script))) errors.push(`проверка ${id}: нет scripts/${check.script}`);
+  if (check.agent && !fs.existsSync(path.join(KIT_ROOT, 'agents', `${check.agent}.md`))) errors.push(`проверка ${id}: нет agents/${check.agent}.md`);
+  if (check.args && !check.script) errors.push(`проверка ${id}: args без script`);
+  if (!check.text) warnings.push(`проверка ${id}: нет text`);
+}
+
+// Внешние скилы модулей должны быть в vendor/vendor.lock.json
+let vendorNames = new Set();
+try {
+  const lock = JSON.parse(fs.readFileSync(path.join(KIT_ROOT, 'vendor', 'vendor.lock.json'), 'utf8'));
+  vendorNames = new Set(lock.sources.flatMap((source) => (source.skills ?? []).map((skill) => skill.name)));
+} catch (error) {
+  warnings.push(`vendor/vendor.lock.json не читается: ${error.message}`);
+}
+for (const [id, module] of Object.entries(catalog.modules)) {
+  for (const name of module.skills ?? []) if (!vendorNames.has(name)) errors.push(`модуль ${id}: скила ${name} нет в vendor/vendor.lock.json`);
+}
+
 // Пресеты
 const ids = new Set(catalog.presets.map((p) => p.id));
 const expandModule = (entry, preset) => {

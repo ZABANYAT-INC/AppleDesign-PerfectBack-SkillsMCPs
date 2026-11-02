@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Маршрутизатор agent-kit — хуки Claude Code UserPromptSubmit и SessionStart.
-// До того как модель начнёт работу, выбирает пресет задачи из skills/web/catalog.json и добавляет 2–4 строки
-// контекста: какие модули прочитать, что не трогать и какие проверки означают «готово».
+// До того как модель начнёт работу, выбирает пресет задачи из skills/web/catalog.json и добавляет 2–5 строк
+// контекста: какие модули прочитать, какие внешние скилы позвать, что не трогать и какие проверки означают «готово».
 // После /clear и сжатия контекста возвращает план из PROJECT.md.
 //
 //   хук:    node scripts/route.mjs            (JSON хука приходит в stdin)
@@ -19,6 +19,10 @@ export const KIT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const WEB_DIR = path.join(KIT_ROOT, 'skills', 'web');
 const CATALOG_FILE = path.join(WEB_DIR, 'catalog.json');
 const LOG_FILE = path.join(KIT_ROOT, '.logs', 'route.jsonl');
+const VENDOR_LOCK = path.join(KIT_ROOT, 'vendor', 'vendor.lock.json');
+const VENDOR_DIR = path.join(KIT_ROOT, 'vendor', 'skills');
+const AGENTS_DIR = path.join(KIT_ROOT, 'agents');
+const TOOL_SCRIPTS = ['check-all', 'slop-lint', 'click-audit', 'lighthouse', 'optimize-3d', 'scaffold'];
 const STATE_DIR = path.join(os.tmpdir(), 'agent-kit');
 const LOG_LIMIT = 1024 * 1024;
 
@@ -261,8 +265,23 @@ const moduleFile = (id) => path.join(WEB_DIR, 'modules', `${id}.md`);
 function checkText(id, catalog) {
   const check = catalog.checks?.[id];
   if (!check) return id;
+  if (check.agent) return `${id} (subagent ${check.agent})`;
   const script = check.script ? path.join(KIT_ROOT, 'scripts', check.script) : null;
-  return script && fs.existsSync(script) ? `${id} (node "${script}")` : check.text ?? id;
+  return script && fs.existsSync(script) ? `${id} (node "${script}"${check.args ? ` ${check.args}` : ''})` : check.text ?? id;
+}
+
+// Внешние скилы (vendor): имя → «когда звать». Только скачанные — остальные не установлены.
+export function vendorHints() {
+  try {
+    const lock = JSON.parse(fs.readFileSync(VENDOR_LOCK, 'utf8'));
+    return new Map(
+      (lock.sources ?? [])
+        .flatMap((source) => (source.skills ?? []).map((skill) => [skill.name, skill.when ?? '']))
+        .filter(([name]) => fs.existsSync(path.join(VENDOR_DIR, name, 'SKILL.md'))),
+    );
+  } catch {
+    return new Map();
+  }
 }
 
 export function render(decision, ctx, catalog, loaded = []) {
@@ -285,6 +304,9 @@ export function render(decision, ctx, catalog, loaded = []) {
     const note = catalog.modules?.[id]?.note;
     if (note) lines.push(note.replaceAll('{kit}', KIT_ROOT));
   }
+  const hints = vendorHints();
+  const skills = [...new Set(fresh.flatMap((id) => catalog.modules?.[id]?.skills ?? []))].filter((name) => hints.has(name));
+  if (skills.length) lines.push(`Skills for this (invoke by name when needed): ${skills.map((name) => `${name} — ${hints.get(name)}`).join('; ')}.`);
   const done = decision.checks.map((id) => checkText(id, catalog)).join('; ');
   lines.push(`${decision.skip ? `Skip: ${decision.skip}. ` : ''}Done = ${done}.`);
   return lines.join('\n');
@@ -303,6 +325,15 @@ export function sessionSummary(project, file) {
   const lines = [`[agent-kit] ${file}: ${head.join(' · ')}`];
   if (p.now) lines.push(`Now:\n${p.now.length > 700 ? `${p.now.slice(0, 700)}…` : p.now}`);
   lines.push('Route hints arrive with each prompt; read modules only when a hint lists them.');
+  const scripts = TOOL_SCRIPTS.filter((name) => fs.existsSync(path.join(KIT_ROOT, 'scripts', `${name}.mjs`)));
+  let agents = [];
+  try {
+    agents = fs.readdirSync(AGENTS_DIR).filter((file) => file.endsWith('.md')).map((file) => file.slice(0, -3)).sort();
+  } catch {
+    agents = [];
+  }
+  if (scripts.length) lines.push(`Kit scripts: node "${path.join(KIT_ROOT, 'scripts')}${path.sep}<name>.mjs" (--help) — ${scripts.join(', ')}.`);
+  if (agents.length) lines.push(`Kit subagents (read-only reviewers): ${agents.join(', ')}.`);
   return lines.join('\n');
 }
 
