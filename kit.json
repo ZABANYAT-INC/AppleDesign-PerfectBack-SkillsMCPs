@@ -1,6 +1,6 @@
 {
   "name": "agent-kit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Личный набор скилов и MCP-серверов для ИИ-приложений и CLI.",
   "skillsDir": "skills",
   "agentsDir": "agents",
@@ -110,14 +110,18 @@
       ]
     },
     "antigravity": {
-      "status": "planned",
+      "status": "pilot",
+      "plugin": [
+        "~/.gemini/config/plugins/agent-kit",
+        ".agents/plugins/agent-kit"
+      ],
       "skills": [
-        "~/.gemini/config/skills",
-        ".agents/skills"
+        "~/.gemini/config/plugins/agent-kit/skills",
+        ".agents/plugins/agent-kit/skills"
       ],
       "mcp": [
-        "~/.gemini/config/mcp_config.json",
-        ".agents/mcp_config.json"
+        "~/.gemini/config/plugins/agent-kit/mcp_config.json",
+        ".agents/plugins/agent-kit/mcp_config.json"
       ]
     },
     "claude-desktop": {

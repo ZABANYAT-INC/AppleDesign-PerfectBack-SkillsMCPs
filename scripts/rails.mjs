@@ -21,6 +21,14 @@ const SKIP_DIRS = /(^|[\\/])(node_modules|\.git|dist|build|\.next|\.astro|\.verc
 const BIOME_EXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.json', '.jsonc', '.css', '.graphql', '.gql', '.astro', '.vue', '.svelte', '.html']);
 
 const mode = () => (process.env.AGENT_KIT_RAILS ?? '').toLowerCase();
+const isAgyInput = (input, agyFlag = false) => Boolean(agyFlag || input?.hookEventName || input?.conversationId);
+const sessionOf = (input) => input?.session_id || input?.conversationId;
+
+function ensureNodeDirInPath() {
+  const dir = path.dirname(process.execPath);
+  const parts = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  if (!parts.includes(dir)) process.env.PATH = [...parts, dir].join(path.delimiter);
+}
 
 // Корень пакета, если это проект кита: PROJECT.md в корне пакета или до трёх уровней выше.
 export function railsRoot(start) {
@@ -110,39 +118,62 @@ export function biomeIssues(output, root) {
   return lines.slice(0, 20).join('\n') + (lines.length > 20 ? `\n… +${lines.length - 20}` : '');
 }
 
-export function postEdit(input) {
-  const file = input?.tool_input?.file_path;
-  if (typeof file !== 'string' || !path.isAbsolute(file) || !fs.existsSync(file) || SKIP_DIRS.test(file)) return null;
+export function postEdit(input, { agy = false } = {}) {
+  const isAgy = isAgyInput(input, agy);
+  const failOut = isAgy ? {} : null;
+  if (isAgy && input?.error) return {};
+  const args = input?.tool_input ?? input?.toolCall?.args ?? {};
+  let file = args.file_path ?? args.Path ?? args.TargetFile ?? args.path;
+  if (typeof file === 'string' && !path.isAbsolute(file) && input?.cwd) file = path.resolve(input.cwd, file);
+  if (typeof file !== 'string' || !path.isAbsolute(file) || !fs.existsSync(file) || SKIP_DIRS.test(file)) return failOut;
   const root = railsRoot(path.dirname(file));
-  if (!root) return null;
+  if (!root) return failOut;
   // Помечаем проект «грязным» — Stop прогонит check-all.
-  const state = readState(input.session_id);
+  const sessionId = sessionOf(input);
+  const state = readState(sessionId);
   state.roots[root] = { ...(state.roots[root] ?? {}), dirty: true };
-  writeState(input.session_id, state);
+  writeState(sessionId, state);
 
   const biome = binPath(root, 'biome');
-  if (!biome || !BIOME_EXT.has(path.extname(file).toLowerCase())) return null;
+  if (!biome || !BIOME_EXT.has(path.extname(file).toLowerCase())) return failOut;
   // Biome ждёт путь внутри корня без символических ссылок (/tmp → /private/tmp на macOS), иначе падает.
   const realRoot = fs.realpathSync(root);
   const relFile = path.relative(realRoot, fs.realpathSync(file));
-  if (relFile.startsWith('..')) return null;
+  if (relFile.startsWith('..')) return failOut;
   const result = run(biome, ['check', '--write', '--no-errors-on-unmatched', '--files-ignore-unknown=true', '--reporter=github', relFile], { cwd: realRoot, timeout: 20000 });
-  if (result.code === 0 || result.timedOut || result.error) return null;
+  if (result.code === 0 || result.timedOut || result.error) return failOut;
   const output = `${result.stdout}\n${result.stderr}`.trim();
   // Сбой самого Biome — не повод останавливать модель.
-  if (/Biome encountered an unexpected error/.test(output)) return null;
-  return {
-    decision: 'block',
-    reason: `[agent-kit rails] Biome could not auto-fix ${relFile} — fix these, do not disable the rule:\n${biomeIssues(output, realRoot) || excerpt(output, 25)}`,
-  };
+  if (/Biome encountered an unexpected error/.test(output)) return failOut;
+  const reason = `[agent-kit rails] Biome could not auto-fix ${relFile} — fix these, do not disable the rule:\n${biomeIssues(output, realRoot) || excerpt(output, 25)}`;
+  if (!isAgy) return { decision: 'block', reason };
+  const pending = Array.isArray(state.pendingBiome) ? state.pendingBiome.filter((item) => item.file !== relFile) : [];
+  pending.push({ file: relFile, reason });
+  state.pendingBiome = pending.slice(-5);
+  writeState(sessionId, state);
+  return {};
+}
+
+export function postInvocation(input) {
+  const sessionId = sessionOf(input);
+  const state = readState(sessionId);
+  if (!Array.isArray(state.pendingBiome) || !state.pendingBiome.length) return {};
+  const text = state.pendingBiome.map((item) => item.reason).join('\n\n');
+  state.pendingBiome = [];
+  writeState(sessionId, state);
+  return { injectSteps: [{ systemMessage: { systemMessage: text } }] };
 }
 
 // ---------- Stop ----------
 
-export function stop(input, { checkAllFn = checkAll } = {}) {
-  const state = readState(input.session_id);
+export function stop(input, { checkAllFn = checkAll, agy = false } = {}) {
+  const isAgy = isAgyInput(input, agy);
+  if (isAgy && input?.terminationReason && input.terminationReason !== 'NO_TOOL_CALL') return {};
+  const sessionId = sessionOf(input);
+  const state = readState(sessionId);
   const roots = Object.entries(state.roots).filter(([, info]) => info.dirty);
-  if (!roots.length) return null;
+  if (!roots.length) return isAgy ? {} : null;
+  const active = Boolean(input?.stop_hook_active || input?.continuationActive);
   const red = [];
   const env = [];
   for (const [root, info] of roots.slice(0, 2)) {
@@ -156,7 +187,7 @@ export function stop(input, { checkAllFn = checkAll } = {}) {
       continue;
     }
     // Модель остановилась снова, ничего не поменяв после нашей просьбы, или просьб уже достаточно — не держим.
-    const stuck = input.stop_hook_active && fp === info.redFp;
+    const stuck = active && fp === info.redFp;
     if (stuck || (info.blocks ?? 0) >= MAX_BLOCKS) {
       red.push({ root, text: info.redText ?? 'check-all is red', final: true });
       state.roots[root] = { ...info, dirty: false, blocks: 0 };
@@ -181,20 +212,21 @@ export function stop(input, { checkAllFn = checkAll } = {}) {
     state.roots[root] = { ...info, dirty: true, redFp: fp, redText: text, blocks: (info.blocks ?? 0) + 1 };
     red.push({ root, text, final: false });
   }
-  writeState(input.session_id, state);
+  writeState(sessionId, state);
   const envMessage = env.length
     ? `agent-kit: часть проверок не запускается из-за окружения, код проекта ни при чём — ${env.map((item) => (env.length > 1 || roots.length > 1 ? `${path.basename(item.root)}: ${item.text}` : item.text)).join('; ')}`
     : null;
-  if (!red.length) return envMessage ? { systemMessage: envMessage } : null;
+  if (!red.length) return isAgy ? {} : envMessage ? { systemMessage: envMessage } : null;
   const pending = red.filter((item) => !item.final);
   if (pending.length) {
     return {
-      decision: 'block',
+      decision: isAgy ? 'continue' : 'block',
       reason: `[agent-kit rails] check-all is red after your changes. Fix the causes (never silence a rule; record real exceptions in PROJECT.md → Decisions), then finish.\n${pending
         .map((item) => (red.length > 1 ? `${item.root}\n${item.text}` : item.text))
         .join('\n\n')}`,
     };
   }
+  if (isAgy) return {};
   const redMessage = `agent-kit: check-all всё ещё красный (${red.map((item) => path.basename(item.root)).join(', ')}) — подробности в .logs/check-all/`;
   return { systemMessage: envMessage ? `${redMessage}\n${envMessage}` : redMessage };
 }
@@ -209,14 +241,29 @@ async function readStdin() {
 }
 
 async function main() {
-  const command = process.argv[2];
-  if (mode() === 'off' || !['post-edit', 'stop'].includes(command)) return;
+  const args = process.argv.slice(2);
+  const agyFlag = args.includes('--antigravity');
+  const command = args.find((arg) => !arg.startsWith('-'));
+  if (mode() === 'off' || !['post-edit', 'post-invocation', 'stop'].includes(command)) {
+    if (agyFlag) process.stdout.write('{}');
+    return;
+  }
+  ensureNodeDirInPath();
+  let isAgy = agyFlag;
   try {
     const input = JSON.parse((await readStdin()) || '{}');
-    const output = command === 'post-edit' ? postEdit(input) : stop(input);
-    if (output) process.stdout.write(JSON.stringify(output));
+    isAgy = isAgyInput(input, agyFlag);
+    const output =
+      command === 'post-edit'
+        ? postEdit(input, { agy: isAgy })
+        : command === 'post-invocation'
+          ? postInvocation(input)
+          : stop(input, { agy: isAgy });
+    if (isAgy) process.stdout.write(JSON.stringify(output ?? {}));
+    else if (output) process.stdout.write(JSON.stringify(output));
   } catch (error) {
     process.stderr.write(`agent-kit rails: ${error.message}\n`);
+    if (isAgy) process.stdout.write('{}');
   }
 }
 

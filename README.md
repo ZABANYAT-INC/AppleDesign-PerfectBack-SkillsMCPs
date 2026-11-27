@@ -2,7 +2,7 @@
 
 Личный набор скилов, субагентов, MCP-серверов и хуков: один репозиторий → установка в Claude Code, Codex, OpenCode, Antigravity, Claude Desktop и ChatGPT на macOS и Windows.
 
-Версия 0.3.0 — этап 1 для **Claude Code**: кит для сайтов от нуля до продакшна. Оркестратор `web`, маршрутизатор на хуках, модули по этапам (architecture, design, motion, 3d, ux, backend, audit, ship), рельсы проекта (Biome после каждой правки, проверки перед концом хода), скрипты проверок, read-only субагенты-ревьюеры, внешние скилы на закреплённых коммитах и пилот «кит против базового Claude Code».
+Версия 0.4.0 — поддержка **Claude Code** и **Antigravity** (плагин со скилами, субагентами, хуками и MCP): кит для сайтов от нуля до продакшна. Оркестратор `web`, маршрутизатор на хуках, модули по этапам (architecture, design, motion, 3d, ux, backend, audit, ship), рельсы проекта (Biome после каждой правки, проверки перед концом хода), скрипты проверок, read-only субагенты-ревьюеры, внешние скилы на закреплённых коммитах и пилот «кит против базового Claude Code».
 
 ## Что нужно
 
@@ -38,6 +38,17 @@ claude mcp list                                            # agent-kit, chrome-d
 - `--dry-run` — показать план без изменений; повторный запуск безопасен («изменений нет»).
 - `--uninstall` — удалить только установленное набором (свои скилы, агенты, серверы и настройки остаются).
 - `--claude-bin <путь>` — другой `claude` CLI.
+
+## Установка (Antigravity)
+
+```bash
+cd ~/Projects/agent-kit
+node scripts/vendor.mjs
+node scripts/install.mjs antigravity --scope user --dry-run
+node scripts/install.mjs antigravity --scope user
+```
+
+Ставит единый плагин в `~/.gemini/config/plugins/agent-kit` (или `<проект>/.agents/plugins/agent-kit` при `--scope project`): `plugin.json`, `mcp_config.json` (`agent-kit`, `chrome-devtools`, `context7`), `hooks.json` (`SessionStart`, `PreInvocation`, `PostToolUse`, `PostInvocation`, `Stop`), свои скилы (`web`, `kit-status`) и сконвертированных read-only субагентов. Внешние скилы остаются в `vendor/skills/` и подключаются по явному пути из подсказки маршрутизатора, не занимая стартовый бюджет скилов.
 
 ## Как кит решает, что применять
 
@@ -123,7 +134,7 @@ kit.json               манифест: версия, MCP-серверы, ху�
 | Claude Code | `~/.claude/skills`, `.claude/skills` | `claude mcp add --scope user`, `.mcp.json` | `settings.json`, `.claude/settings.local.json` | этап 1 |
 | Codex (CLI, ChatGPT desktop) | `~/.agents/skills`, `.agents/skills` | `~/.codex/config.toml` → `[mcp_servers.*]` | — | план |
 | OpenCode | `~/.config/opencode/skills` (читает и `~/.claude/skills`, `~/.agents/skills`) | `opencode.json` → `mcp` | — | план |
-| Antigravity (App 2.0, IDE, CLI) | `~/.gemini/config/skills`, `.agents/skills` | `~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json` | — | план |
+| Antigravity (App 2.0, IDE, CLI) | `~/.gemini/config/plugins/agent-kit/skills`, `.agents/plugins/agent-kit/skills` | `plugins/agent-kit/mcp_config.json` | `plugins/agent-kit/hooks.json` | пилот |
 | Claude Desktop / claude.ai | ZIP: Customize → Skills | `claude_desktop_config.json` | — | план |
 | ChatGPT | Plugins → Skills (Business/Enterprise/Edu) | приложения / плагины | — | план |
 

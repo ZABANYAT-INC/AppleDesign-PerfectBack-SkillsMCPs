@@ -6,7 +6,7 @@ description: Проверяет сборку agent-kit — какие скилы
 # Проверка сборки agent-kit
 
 ## Шаги
-1. Вызови инструмент `kit_status` MCP-сервера `agent-kit` (в Claude Code он называется `mcp__agent-kit__kit_status`). Для одного скила передай `{"skill": "<имя>"}`.
+1. Вызови инструмент `kit_status` MCP-сервера `agent-kit` (в Claude Code он называется `mcp__agent-kit__kit_status`, в Antigravity — `kit_status` на сервере `agent-kit_agent-kit` или `agent-kit`). Для одного скила передай `{"skill": "<имя>"}`.
 2. Если сервер `agent-kit` недоступен, найди корень набора (папка с `kit.json`), прочитай `skills/*/SKILL.md` и проверь их вручную по правилам ниже. Скажи пользователю, что MCP-сервер не подключён.
 3. Ответь коротко:
    - таблица «скил — для чего — статус» (ok / предупреждение / ошибка);

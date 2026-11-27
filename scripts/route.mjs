@@ -9,6 +9,7 @@
 //
 // Запрос никогда не блокируется: при любой ошибке скрипт молча завершается с кодом 0 и пишет ошибку в журнал.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -284,7 +285,7 @@ export function vendorHints() {
   }
 }
 
-export function render(decision, ctx, catalog, loaded = []) {
+export function render(decision, ctx, catalog, loaded = [], { agy = false } = {}) {
   if (!decision.presets.length) return '';
   const names = decision.presets.map((p) => (p.recipe ? `${p.id} [${p.recipe}]` : p.id)).join(' + ');
   const where = ctx.project.exists
@@ -306,7 +307,13 @@ export function render(decision, ctx, catalog, loaded = []) {
   }
   const hints = vendorHints();
   const skills = [...new Set(fresh.flatMap((id) => catalog.modules?.[id]?.skills ?? []))].filter((name) => hints.has(name));
-  if (skills.length) lines.push(`Skills for this (invoke by name when needed): ${skills.map((name) => `${name} — ${hints.get(name)}`).join('; ')}.`);
+  if (skills.length) {
+    lines.push(
+      agy
+        ? `Skills for this (read SKILL.md when needed): ${skills.map((name) => `${name} (${path.join(VENDOR_DIR, name, 'SKILL.md')}) — ${hints.get(name)}`).join('; ')}.`
+        : `Skills for this (invoke by name when needed): ${skills.map((name) => `${name} — ${hints.get(name)}`).join('; ')}.`,
+    );
+  }
   const done = decision.checks.map((id) => checkText(id, catalog)).join('; ');
   lines.push(`${decision.skip ? `Skip: ${decision.skip}. ` : ''}Done = ${done}.`);
   return lines.join('\n');
@@ -393,24 +400,46 @@ export function buildContext(start, files) {
   return { root: found.root, file: found.file, project, web: found.web, files: files ?? (found.web ? changedFiles(found.root) : []) };
 }
 
-function emit(event, text) {
-  if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
+function emit(event, text, isAgy = false) {
+  if (isAgy) process.stdout.write(JSON.stringify(text ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {}));
+  else if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
 }
 
-function onPrompt(input, started) {
-  const prompt = String(input.prompt ?? '');
+function onPrompt(input, started, isAgy = false) {
+  const sessionId = input.session_id || input.conversationId;
+  const cwd = input.cwd || input.workspacePaths?.[0] || process.env.CLAUDE_PROJECT_DIR;
+  const prompt = String(isAgy ? (input.lastUserInput ?? input.prompt ?? '') : (input.prompt ?? ''));
   const trimmed = prompt.trim();
-  if (!trimmed || trimmed.startsWith('/') || /#noroute\b/i.test(prompt)) return;
-  const catalog = loadCatalog();
-  const ctx = buildContext(input.cwd || process.env.CLAUDE_PROJECT_DIR);
-  const decision = decide(prompt, ctx, catalog);
-  const state = readState(input.session_id);
-  const text = render(decision, ctx, catalog, state.loaded);
-  if (decision.presets.length) {
-    const loaded = [...new Set([...state.loaded, ...decision.modules.filter((id) => fs.existsSync(moduleFile(id)))])];
-    writeState(input.session_id, { loaded, updated: Date.now() });
+  const state = readState(sessionId);
+  const promptHash = isAgy ? crypto.createHash('sha1').update(prompt).digest('hex') : null;
+  const inv = isAgy && typeof input.invocationNum === 'number' ? input.invocationNum : null;
+  if (isAgy && state.lastPromptHash === promptHash && inv !== null && typeof state.lastInvocationNum === 'number' && inv > state.lastInvocationNum) {
+    writeState(sessionId, { ...state, lastInvocationNum: inv, updated: Date.now() });
+    emit('PreInvocation', '', true);
+    return;
   }
-  emit('UserPromptSubmit', text);
+  if (!trimmed || trimmed.startsWith('/') || /#noroute\b/i.test(prompt)) {
+    if (isAgy) {
+      writeState(sessionId, { ...state, lastPromptHash: promptHash, ...(inv !== null ? { lastInvocationNum: inv } : {}), updated: Date.now() });
+      emit('PreInvocation', '', true);
+    }
+    return;
+  }
+  const catalog = loadCatalog();
+  const ctx = buildContext(cwd);
+  const decision = decide(prompt, ctx, catalog);
+  const text = render(decision, ctx, catalog, state.loaded, { agy: isAgy });
+  const nextLoaded = decision.presets.length
+    ? [...new Set([...state.loaded, ...decision.modules.filter((id) => fs.existsSync(moduleFile(id)))])]
+    : state.loaded;
+  if (decision.presets.length || isAgy) {
+    writeState(sessionId, {
+      loaded: nextLoaded,
+      ...(isAgy ? { lastPromptHash: promptHash, ...(inv !== null ? { lastInvocationNum: inv } : {}) } : {}),
+      updated: Date.now(),
+    });
+  }
+  emit(isAgy ? 'PreInvocation' : 'UserPromptSubmit', text, isAgy);
   log({
     event: 'prompt',
     project: ctx.root,
@@ -424,14 +453,18 @@ function onPrompt(input, started) {
   });
 }
 
-function onSessionStart(input, started) {
-  writeState(input.session_id, { loaded: [], updated: Date.now() });
+function onSessionStart(input, started, isAgy = false) {
+  const sessionId = input.session_id || input.conversationId;
+  writeState(sessionId, { loaded: [], updated: Date.now() });
   cleanState();
-  const found = findProject(input.cwd || process.env.CLAUDE_PROJECT_DIR);
-  if (!found.file) return;
+  const found = findProject(input.cwd || input.workspacePaths?.[0] || process.env.CLAUDE_PROJECT_DIR);
+  if (!found.file) {
+    if (isAgy) emit('SessionStart', '', true);
+    return;
+  }
   const project = parseProject(fs.readFileSync(found.file, 'utf8'));
   const text = sessionSummary(project, path.relative(found.root, found.file) || 'PROJECT.md');
-  emit('SessionStart', text);
+  emit('SessionStart', text, isAgy);
   log({ event: `session-${input.source ?? 'start'}`, project: found.root, chars: text.length, ms: Date.now() - started });
 }
 
@@ -461,14 +494,24 @@ async function main() {
   const started = Date.now();
   const args = process.argv.slice(2);
   if (args[0] === '--explain') return explain(args.slice(1));
-  if (process.env.AGENT_KIT_ROUTE === 'off') return;
+  const agyFlag = args.includes('--antigravity');
+  if (process.env.AGENT_KIT_ROUTE === 'off') {
+    if (agyFlag) emit('', '', true);
+    return;
+  }
   let input = {};
+  let isAgy = agyFlag;
   try {
     input = JSON.parse((await readStdin()) || '{}');
-    if (input.hook_event_name === 'UserPromptSubmit') onPrompt(input, started);
-    else if (input.hook_event_name === 'SessionStart') onSessionStart(input, started);
+    isAgy = agyFlag || Boolean(input.hookEventName || input.conversationId);
+    const event = input.hook_event_name || input.hookEventName;
+    if (event === 'UserPromptSubmit') onPrompt(input, started, false);
+    else if (event === 'PreInvocation') onPrompt(input, started, true);
+    else if (event === 'SessionStart') onSessionStart(input, started, isAgy);
+    else if (isAgy) emit('', '', true);
   } catch (error) {
-    log({ event: 'error', hook: input.hook_event_name ?? null, error: String(error?.stack ?? error).slice(0, 500) });
+    log({ event: 'error', hook: input.hook_event_name ?? input.hookEventName ?? null, error: String(error?.stack ?? error).slice(0, 500) });
+    if (isAgy) emit('', '', true);
   }
 }
 

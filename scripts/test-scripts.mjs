@@ -19,7 +19,7 @@ import { readTarGz } from './lib/tar.mjs';
 import { budgetsFor, evaluate as lhEvaluate, summarizeLhr } from './lighthouse.mjs';
 import { budgets as budgets3d, evaluate as evaluate3d, optimizeArgs } from './optimize-3d.mjs';
 import { buildReport, claudeArgs, displayArgs, locateRoot, parseBrief, parseStream, preflight, summarizeClick, summarizeLighthouse } from './pilot.mjs';
-import { biomeIssues, stop } from './rails.mjs';
+import { biomeIssues, postEdit, postInvocation, stop } from './rails.mjs';
 import { buildContext, decide, loadCatalog, render, vendorHints } from './route.mjs';
 import { slopLint } from './slop-lint.mjs';
 import { lockedSkills, readLock, skillState } from './vendor.mjs';
@@ -457,4 +457,119 @@ test('установщик: глобально — claude mcp add с метко�
   assert.equal(un.status, 0, un.stdout + un.stderr);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers), ['context7']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude/settings.json'), 'utf8')), { env: { ANTHROPIC_BASE_URL: 'https://example.test' } });
+});
+
+test('rails Antigravity: PostToolUse (edit_file/Path) → PostInvocation → Stop (continue / USER_CANCELED)', () => {
+  const root = tmp('agy-rails');
+  write(root, 'package.json', '{"name":"x"}');
+  write(root, 'PROJECT.md', '---\nprofile: showcase\n---\n');
+  write(root, 'src/a.ts', 'export const a = 1;\n');
+  // Подменяем node_modules/.bin/biome скриптом, который возвращает ошибку в формате --reporter=github.
+  const biomeBin = path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'biome.cmd' : 'biome');
+  write(root, 'node_modules/.bin/biome', '#!/usr/bin/env node\nconsole.log("::error title=lint/style/useConst,file=" + process.cwd() + "/src/a.ts,line=1,endLine=1,col=1,endColumn=5::Unfixable issue");\nprocess.exit(1);\n');
+  fs.chmodSync(biomeBin, 0o755);
+
+  const conv = `agy-rails-${process.pid}-${Date.now()}`;
+  const stateFile = path.join(os.tmpdir(), 'agent-kit', `rails-${conv}.json`);
+  const redReport = { ok: false, failed: ['types'], blocked: [], steps: [{ id: 'types', status: 'fail', label: 'tsc', ms: 1, log: '.logs/check-all/types.log', excerpt: 'error TS2304' }] };
+  const greenReport = { ok: true, failed: [], blocked: [], steps: [{ id: 'types', status: 'pass', label: 'tsc', ms: 1 }] };
+  const envReport = { ok: false, failed: [], blocked: ['boundaries'], steps: [{ id: 'boundaries', status: 'env', note: 'Node unsupported' }] };
+
+  try {
+    assert.deepEqual(postInvocation({ hookEventName: 'PostInvocation', conversationId: conv }), {});
+    const pe = postEdit({
+      hookEventName: 'PostToolUse',
+      conversationId: conv,
+      cwd: root,
+      toolCall: { name: 'edit_file', args: { Path: path.join(root, 'src/a.ts') } },
+    });
+    assert.deepEqual(pe, {});
+
+    const pi = postInvocation({ hookEventName: 'PostInvocation', conversationId: conv });
+    assert.match(pi.injectSteps[0].systemMessage.systemMessage, /Biome could not auto-fix src\/a\.ts/);
+    assert.deepEqual(postInvocation({ hookEventName: 'PostInvocation', conversationId: conv }), {});
+
+    let called = false;
+    const canceled = stop({ hookEventName: 'Stop', conversationId: conv, terminationReason: 'USER_CANCELED' }, { checkAllFn: () => { called = true; return redReport; } });
+    assert.deepEqual(canceled, {});
+    assert.equal(called, false);
+
+    const cont = stop({ hookEventName: 'Stop', conversationId: conv, terminationReason: 'NO_TOOL_CALL', continuationActive: false }, { checkAllFn: () => redReport });
+    assert.equal(cont.decision, 'continue');
+    assert.match(cont.reason, /check-all is red/);
+
+    const envStop = stop({ hookEventName: 'Stop', conversationId: conv, terminationReason: 'NO_TOOL_CALL', continuationActive: false }, { checkAllFn: () => envReport });
+    assert.deepEqual(envStop, {});
+
+    write(root, 'src/b.ts', 'export const b = 2;\n');
+    postEdit({ hookEventName: 'PostToolUse', conversationId: conv, toolCall: { name: 'write_file', args: { file_path: path.join(root, 'src/b.ts') } } });
+    const greenStop = stop({ hookEventName: 'Stop', conversationId: conv, terminationReason: 'NO_TOOL_CALL' }, { checkAllFn: () => greenReport });
+    assert.deepEqual(greenStop, {});
+  } finally {
+    fs.rmSync(stateFile, { force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const installAgy = (args, home) =>
+  spawnSync(process.execPath, [path.join(KIT_ROOT, 'scripts', 'install.mjs'), 'antigravity', ...args], {
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+    encoding: 'utf8',
+  });
+
+test('установщик antigravity: user и project плагин, повтор без изменений, удаление, защита чужого плагина', () => {
+  const home = tmp('agy-home');
+  const first = installAgy(['--scope', 'user'], home);
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+
+  const pluginDir = path.join(home, '.gemini', 'config', 'plugins', 'agent-kit');
+  const pluginJson = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8'));
+  assert.equal(pluginJson.name, 'agent-kit');
+  assert.equal(pluginJson.suggestedPrompts.length, 3);
+
+  const mcp = JSON.parse(fs.readFileSync(path.join(pluginDir, 'mcp_config.json'), 'utf8')).mcpServers;
+  assert.deepEqual(Object.keys(mcp).sort(), ['agent-kit', 'chrome-devtools', 'context7']);
+  for (const srv of Object.values(mcp)) {
+    assert.equal(srv.type, undefined);
+    assert.equal(srv.variables, undefined);
+    assert.equal(srv.env.AGENT_KIT, 'managed');
+  }
+
+  const hooks = JSON.parse(fs.readFileSync(path.join(pluginDir, 'hooks.json'), 'utf8'));
+  assert.ok(Array.isArray(hooks['agent-kit-router'].SessionStart));
+  assert.ok(Array.isArray(hooks['agent-kit-router'].PreInvocation));
+  assert.ok(Array.isArray(hooks['agent-kit-rails'].PostToolUse[0].hooks));
+  assert.ok(Array.isArray(hooks['agent-kit-rails'].PostInvocation));
+  assert.ok(Array.isArray(hooks['agent-kit-rails'].Stop));
+
+  const skills = fs.readdirSync(path.join(pluginDir, 'skills')).sort();
+  assert.deepEqual(skills, ['kit-status', 'web']);
+
+  const agents = fs.readdirSync(path.join(pluginDir, 'agents')).filter((f) => f.endsWith('.md')).sort();
+  assert.deepEqual(agents, ['code-reviewer.md', 'design-critic.md', 'perf-a11y-auditor.md']);
+  const critic = fs.readFileSync(path.join(pluginDir, 'agents', 'design-critic.md'), 'utf8');
+  assert.match(critic, /^subagent: true$/m);
+  assert.match(critic, /^mainAgent: false$/m);
+  assert.doesNotMatch(critic, /disallowedTools/);
+  assert.ok(!critic.includes('{kit}') && critic.includes(path.join(KIT_ROOT, 'scripts')));
+
+  const second = installAgy(['--scope', 'user'], home);
+  assert.equal(second.status, 0, second.stdout + second.stderr);
+  assert.match(second.stdout, /изменений нет/);
+
+  const removed = installAgy(['--scope', 'user', '--uninstall'], home);
+  assert.equal(removed.status, 0, removed.stdout + removed.stderr);
+  assert.equal(fs.existsSync(pluginDir), false);
+
+  const project = tmp('agy-proj');
+  const projRes = installAgy(['--project', project], home);
+  assert.equal(projRes.status, 0, projRes.stdout + projRes.stderr);
+  assert.ok(fs.existsSync(path.join(project, '.agents', 'plugins', 'agent-kit', 'plugin.json')));
+
+  const foreignHome = tmp('agy-foreign');
+  write(foreignHome, '.gemini/config/plugins/agent-kit/plugin.json', '{"name":"foreign"}\n');
+  const blocked = installAgy(['--scope', 'user'], foreignHome);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /чужой плагин/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(foreignHome, '.gemini/config/plugins/agent-kit/plugin.json'), 'utf8')).name, 'foreign');
 });

@@ -8,7 +8,7 @@ description: "Website and web-app builder from zero to production: brief, stack 
 You run a website project from brief to production while keeping the context small.
 The kit decides what to load before you start: a router hook adds `[agent-kit] route: …` to the prompt with the modules to read, what to skip and what "done" means. Follow it. Read only the modules it lists or the stage table names — never the whole `modules/` folder.
 
-Paths below are relative to this skill's directory (`${CLAUDE_SKILL_DIR}`).
+Paths below are relative to this skill's directory.
 
 ## 1. Project memory
 - `PROJECT.md` in the project root is the source of truth: brief, profile, levels, stage, next steps, decisions. It survives /clear and compaction; the kit re-injects its summary after them.

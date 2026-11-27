@@ -6,7 +6,7 @@
 - `kit.json` — манифест: версия, MCP-серверы, хуки, цели установки, папки скилов, агентов и замка внешних скилов.
 - `skills/<name>/SKILL.md` — скилы в формате Agent Skills: frontmatter (`name`, `description`) + инструкции. Доп. файлы скила лежат рядом.
 - `skills/web/` — оркестратор сайтов: `catalog.json` (пресеты задач, модули и их внешние скилы, проверки), `templates/`, `modules/<area>/<name>.md`.
-- `agents/<name>.md` — субагенты Claude Code (только чтение). Установщик копирует их в `.claude/agents/`, подставляя `{kit}` → путь к набору.
+- `agents/<name>.md` — субагенты (только чтение). Установщик копирует их в `.claude/agents/` (Claude Code) или конвертирует frontmatter под `plugins/agent-kit/agents/` (Antigravity), подставляя `{kit}` → путь к набору.
 - `vendor/vendor.lock.json` — внешние скилы: `repo`, полный SHA `commit`, лицензия, `skills[]` с `name`, `path`, `when`. Скачанное (`vendor/skills/`) не коммитится.
 - `scripts/route.mjs` — маршрутизатор (`UserPromptSubmit`, `SessionStart`); `scripts/rails.mjs` — рельсы (`PostToolUse`, `Stop`); `scripts/catalog.mjs` — проверка каталога и пересчёт токенов.
 - `scripts/scaffold.mjs`, `check-all.mjs`, `slop-lint.mjs`, `click-audit.mjs`, `lighthouse.mjs`, `optimize-3d.mjs` — инструменты для проектов; `scripts/lib/` — общие функции; `scripts/templates/` — файлы рельс для scaffold.
@@ -24,5 +24,5 @@
 - Маршрутизатор и хуки не должны блокировать работу: ошибка — тихий выход с кодом 0; маршрутизатор быстрее 200 мс.
 - MCP-сервер: папка `mcp/<server>/` или пакет с закреплённой версией + запись в `kit.json → mcpServers`. Пути внутри набора — через `${KIT_ROOT}`; `node`/`npx` установщик заменит на абсолютные пути.
 - Секреты не коммитить — только переменные окружения.
-- После изменений: `node scripts/test-scripts.mjs`, `node scripts/test-route.mjs`, `node scripts/catalog.mjs`, `node scripts/test-mcp.mjs`, `node scripts/vendor.mjs --check`, затем `node scripts/install.mjs claude-code --scope user` (повторный запуск безопасен); поднять `version` в `kit.json`.
+- После изменений: `node scripts/test-scripts.mjs`, `node scripts/test-route.mjs`, `node scripts/catalog.mjs`, `node scripts/test-mcp.mjs`, `node scripts/vendor.mjs --check`, затем `node scripts/install.mjs claude-code --scope user` и `node scripts/install.mjs antigravity --scope user` (повторный запуск безопасен); поднять `version` в `kit.json`.
 - Глобальные настройки приложений (`~/.claude`, `~/.codex`, `~/.gemini`, …) руками не править — только через установщик.

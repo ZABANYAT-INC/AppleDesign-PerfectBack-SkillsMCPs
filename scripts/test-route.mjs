@@ -171,3 +171,52 @@ test('хук целиком: JSON на входе и выходе, slash-ком�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('хук Antigravity: SessionStart, PreInvocation (дедупликация в рамках хода и сброс на новом ходе), пути vendor-скилов', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-kit-agy-route-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'package.json'), '{}');
+    fs.writeFileSync(path.join(dir, 'PROJECT.md'), '---\nprofile: showcase\nstage: pages\nmotion: L3\n---\n# Test\n\n## Now\n- [ ] scroll hero\n');
+    const run = (input) =>
+      spawnSync(process.execPath, [ROUTE, '--antigravity'], {
+        input: typeof input === 'string' ? input : JSON.stringify(input),
+        encoding: 'utf8',
+        env: { ...process.env, AGENT_KIT_LOG: 'off' },
+      });
+    const conv = `agy-${process.pid}-${Date.now()}`;
+
+    const start = run({ hookEventName: 'SessionStart', conversationId: conv, workspacePaths: [dir] });
+    assert.equal(start.status, 0);
+    const startOut = JSON.parse(start.stdout);
+    assert.match(startOut.injectSteps[0].systemMessage.systemMessage, /PROJECT\.md: showcase \(Astro\) · stage pages[\s\S]*scroll hero/);
+
+    const first = run({ hookEventName: 'PreInvocation', conversationId: conv, workspacePaths: [dir], invocationNum: 1, lastUserInput: 'Сделай анимацию при скролле' });
+    assert.equal(first.status, 0);
+    const firstMsg = JSON.parse(first.stdout).injectSteps[0].systemMessage.systemMessage;
+    assert.match(firstMsg, /route: motion \[motion\/scroll-story\]/);
+    if (fs.existsSync(path.join(path.dirname(ROUTE), '..', 'vendor', 'skills', 'gsap-scrolltrigger', 'SKILL.md'))) {
+      assert.match(firstMsg, /vendor\/skills\/gsap-scrolltrigger\/SKILL\.md/);
+    }
+
+    const repeat = run({ hookEventName: 'PreInvocation', conversationId: conv, workspacePaths: [dir], invocationNum: 2, lastUserInput: 'Сделай анимацию при скролле' });
+    assert.equal(repeat.status, 0);
+    assert.deepEqual(JSON.parse(repeat.stdout), {});
+
+    const nextTurn = run({ hookEventName: 'PreInvocation', conversationId: conv, workspacePaths: [dir], invocationNum: 1, lastUserInput: 'Сделай анимацию при скролле' });
+    assert.equal(nextTurn.status, 0);
+    const nextMsg = JSON.parse(nextTurn.stdout).injectSteps[0].systemMessage.systemMessage;
+    assert.match(nextMsg, /Modules already loaded this session: motion\/core, motion\/scroll-story/);
+
+    for (const input of [
+      { hookEventName: 'PreInvocation', conversationId: conv, workspacePaths: [dir], invocationNum: 1, lastUserInput: 'ок' },
+      { hookEventName: 'PreInvocation', conversationId: conv, workspacePaths: [dir], invocationNum: 1, lastUserInput: '/web сделай сайт' },
+      'не json',
+    ]) {
+      const r = run(input);
+      assert.equal(r.status, 0);
+      assert.deepEqual(JSON.parse(r.stdout), {});
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Установщик agent-kit.
-//   node scripts/install.mjs claude-code [--scope project|user] [--project <папка>] [--copy] [--uninstall] [--dry-run] [--claude-bin <путь>]
+//   node scripts/install.mjs <claude-code|antigravity> [--scope project|user] [--project <папка>] [--copy] [--uninstall] [--dry-run] [--claude-bin <путь>]
 // Ставит скилы (свои и внешние из vendor/, ссылки или копии), субагентов, MCP-серверы, хуки и skillOverrides.
 // Повторный запуск безопасен: своё обновляет, чужое не трогает, удалённое из набора убирает.
 
@@ -22,20 +22,19 @@ const IS_WINDOWS = process.platform === 'win32';
 const PLANNED = {
   codex: 'скилы → ~/.agents/skills, MCP → ~/.codex/config.toml',
   opencode: 'скилы → ~/.config/opencode/skills, MCP → ~/.config/opencode/opencode.json',
-  antigravity: 'скилы → ~/.gemini/config/skills, MCP → ~/.gemini/config/mcp_config.json',
   'claude-desktop': 'скилы → ZIP в Customize → Skills, MCP → claude_desktop_config.json',
   chatgpt: 'скилы → Plugins → Skills, MCP → приложения/плагины',
 };
 
 const HELP = `Установка agent-kit.
 
-  node scripts/install.mjs claude-code [параметры]
+  node scripts/install.mjs <claude-code|antigravity> [параметры]
 
 Параметры:
-  --scope project|user   project (по умолчанию): <проект>/.claude/skills и agents, <проект>/.mcp.json,
-                         хуки и skillOverrides — в <проект>/.claude/settings.local.json
-                         user: ~/.claude/skills и agents, «claude mcp add --scope user», хуки и skillOverrides —
-                         в ~/.claude/settings.json (перед правкой — копия в ~/.claude/backups)
+  --scope project|user   claude-code: project (по умолчанию) → <проект>/.claude/ и .mcp.json;
+                         user → ~/.claude/ и «claude mcp add --scope user» (бэкап в ~/.claude/backups)
+                         antigravity: project (по умолчанию) → <проект>/.agents/plugins/agent-kit;
+                         user → ~/.gemini/config/plugins/agent-kit
   --project <папка>      папка проекта для --scope project (по умолчанию текущая)
   --copy                 копировать скилы вместо символических ссылок (субагенты всегда копируются:
                          в них подставляется путь к набору)
@@ -628,6 +627,149 @@ function syncSettings(file, { hooks, overrideNames, removedOverrides }, opts, { 
   });
 }
 
+// --- Antigravity: плагин ~/.gemini/config/plugins/agent-kit или <проект>/.agents/plugins/agent-kit
+
+function resolveAntigravityServer(config) {
+  const server = {
+    command: resolveCommand(config.command),
+    args: (config.args || []).map(expand),
+  };
+  const env = Object.fromEntries(Object.entries(config.env || {}).map(([key, value]) => [key, expand(value)]));
+  env[MCP_MARK[0]] = MCP_MARK[1];
+  server.env = env;
+  return server;
+}
+
+function resolveAntigravityHooks() {
+  const quote = (part) => `"${part}"`;
+  const nodeBin = stableNode();
+  const cmd = (...parts) => [nodeBin, ...parts].map(quote).join(' ');
+  return {
+    'agent-kit-router': {
+      SessionStart: [{ type: 'command', command: cmd(path.join(KIT_ROOT, 'scripts', 'route.mjs'), '--antigravity'), timeout: 30 }],
+      PreInvocation: [{ type: 'command', command: cmd(path.join(KIT_ROOT, 'scripts', 'route.mjs'), '--antigravity'), timeout: 30 }],
+    },
+    'agent-kit-rails': {
+      PostToolUse: [
+        {
+          matcher: 'edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content',
+          hooks: [{ type: 'command', command: cmd(path.join(KIT_ROOT, 'scripts', 'rails.mjs'), 'post-edit', '--antigravity'), timeout: 30 }],
+        },
+      ],
+      PostInvocation: [{ type: 'command', command: cmd(path.join(KIT_ROOT, 'scripts', 'rails.mjs'), 'post-invocation', '--antigravity'), timeout: 15 }],
+      Stop: [{ type: 'command', command: cmd(path.join(KIT_ROOT, 'scripts', 'rails.mjs'), 'stop', '--antigravity'), timeout: 300 }],
+    },
+  };
+}
+
+function convertAgentForAntigravity(agent) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(agent.content);
+  const body = match ? match[2] : agent.content;
+  const descMatch = match?.[1].match(/^description:\s*(.+)$/m);
+  let description = descMatch ? descMatch[1].trim() : '';
+  if (description.length >= 2 && /^(["']).*\1$/.test(description)) description = description.slice(1, -1);
+  const tools = ['read_file', 'run_command', 'manage_task'];
+  if (agent.name === 'perf-a11y-auditor') tools.push('call_mcp_tool');
+  const frontmatter = [
+    '---',
+    `name: ${agent.name}`,
+    `description: ${JSON.stringify(description)}`,
+    'subagent: true',
+    'mainAgent: false',
+    'tools:',
+    ...tools.map((tool) => `  - ${tool}`),
+    '---',
+    '',
+  ].join('\n');
+  return `${frontmatter}${body.replace(/^\r?\n/, '')}`;
+}
+
+function buildAntigravityPluginJson(kit) {
+  return {
+    name: 'agent-kit',
+    displayName: 'Agent Kit',
+    version: kit.version,
+    description:
+      'Website builder kit (Astro 7 & Next.js 16): routing hooks, staged design/motion/3D/UX/backend modules, deterministic quality rails, review subagents, and MCP tools.',
+    suggestedPrompts: [
+      'Проверь сборку agent-kit через kit-status',
+      'Сделай сайт небольшой архитектурной студии с нуля',
+      'Проведи аудит скорости, доступности и дизайна этого сайта',
+    ],
+  };
+}
+
+function syncJsonFile(file, data, label, opts) {
+  const next = `${JSON.stringify(data, null, 2)}\n`;
+  const exists = fs.existsSync(file);
+  const current = exists ? fs.readFileSync(file, 'utf8') : null;
+  if (current === next) {
+    info(`${label} уже настроен`);
+    return;
+  }
+  act(opts, `${exists ? 'обновить' : 'создать'} ${label} → ${file}`, () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, next);
+  });
+}
+
+function isOwnedAntigravityPlugin(pluginDir) {
+  try {
+    const marker = JSON.parse(fs.readFileSync(path.join(pluginDir, MARKER), 'utf8'));
+    return marker?.kit === 'agent-kit';
+  } catch {
+    return false;
+  }
+}
+
+function installAntigravity(loaded, opts) {
+  const { kit, skills, vendor, agents } = loaded;
+  const ownSkills = skills.filter((skill) => !skill.vendor);
+  const agyAgents = agents.map((agent) => ({ ...agent, content: convertAgentForAntigravity(agent) }));
+  const agyServers = Object.fromEntries(Object.entries(kit.mcpServers || {}).map(([name, config]) => [name, resolveAntigravityServer(config)]));
+  const agyHooks = resolveAntigravityHooks();
+  const pluginDir =
+    opts.scope === 'user' ? path.join(os.homedir(), '.gemini', 'config', 'plugins', 'agent-kit') : path.join(opts.project, '.agents', 'plugins', 'agent-kit');
+  const where = opts.scope === 'user' ? 'глобально (~/.gemini/config/plugins/agent-kit)' : `проект ${pluginDir}`;
+
+  console.log(`agent-kit ${kit.version} → Antigravity, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
+  console.log(
+    [
+      `Скилы: ${ownSkills.map((s) => s.name).join(', ') || 'нет'} (внешних в vendor/skills: ${vendor.skills.length} из ${vendor.names.length}, по пути из route.mjs)`,
+      `Субагенты: ${agyAgents.map((a) => a.name).join(', ') || 'нет'}`,
+      `MCP: ${Object.keys(agyServers).join(', ') || 'нет'}`,
+      `Хуки: SessionStart, PreInvocation, PostToolUse, PostInvocation, Stop.`,
+    ].join('. '),
+  );
+  if (vendor.problems.length && !opts.uninstall) {
+    warn(`внешние скилы: ${vendor.problems.join('; ')} — запустите node "${path.join(KIT_ROOT, 'scripts', 'vendor.mjs')}" и повторите установку`);
+  }
+  if (!opts.uninstall) for (const problem of nodeProblems()) warn(problem);
+
+  const exists = fs.existsSync(pluginDir);
+  if (exists && !isOwnedAntigravityPlugin(pluginDir)) {
+    const msg = `пропускаю ${pluginDir}: там чужой плагин без метки ${MARKER}`;
+    state.errors.push(msg);
+    console.error(`✗ ${msg}`);
+    return;
+  }
+  if (opts.uninstall) {
+    if (!exists) {
+      info(`плагин agent-kit не установлен в ${pluginDir}`);
+      return;
+    }
+    act(opts, `удалить плагин agent-kit из ${pluginDir}`, () => fs.rmSync(pluginDir, { recursive: true, force: true }));
+    return;
+  }
+
+  syncJsonFile(path.join(pluginDir, MARKER), { kit: 'agent-kit', root: KIT_ROOT }, 'маркер плагина', opts);
+  syncJsonFile(path.join(pluginDir, 'plugin.json'), buildAntigravityPluginJson(kit), 'plugin.json', opts);
+  syncJsonFile(path.join(pluginDir, 'mcp_config.json'), { mcpServers: agyServers }, 'mcp_config.json', opts);
+  syncJsonFile(path.join(pluginDir, 'hooks.json'), agyHooks, 'hooks.json', opts);
+  syncSkills(path.join(pluginDir, 'skills'), ownSkills, opts);
+  syncAgents(path.join(pluginDir, 'agents'), agyAgents, opts);
+}
+
 // --- Запуск ------------------------------------------------------------------
 
 const opts = parseArgs(process.argv.slice(2));
@@ -636,10 +778,10 @@ if (opts.help || !opts.target) {
   process.exit(opts.help ? 0 : 2);
 }
 if (PLANNED[opts.target]) {
-  console.log(`Цель ${opts.target} пока в планах (${PLANNED[opts.target]}). Сейчас доступна: claude-code.`);
+  console.log(`Цель ${opts.target} пока в планах (${PLANNED[opts.target]}). Сейчас доступны: claude-code, antigravity.`);
   process.exit(2);
 }
-if (opts.target !== 'claude-code') fail(`неизвестная цель ${opts.target}. Доступна: claude-code`);
+if (!['claude-code', 'antigravity'].includes(opts.target)) fail(`неизвестная цель ${opts.target}. Доступны: claude-code, antigravity`);
 
 let loaded;
 try {
@@ -653,33 +795,37 @@ if (opts.scope === 'project' && !(fs.existsSync(opts.project) && fs.statSync(opt
   fail(`нет папки проекта ${opts.project}`);
 }
 
-const where = opts.scope === 'user' ? 'глобально (~/.claude)' : `проект ${opts.project}`;
-console.log(`agent-kit ${kit.version} → Claude Code, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
-const ownSkills = skills.filter((skill) => !skill.vendor).map((skill) => skill.name);
-console.log(
-  [
-    `Скилы: ${ownSkills.join(', ') || 'нет'}; внешние: ${vendor.skills.length} из ${vendor.names.length} (skillOverrides: name-only)`,
-    `Субагенты: ${agents.map((agent) => agent.name).join(', ') || 'нет'}`,
-    `MCP: ${Object.keys(servers).join(', ') || 'нет'}`,
-    `Хуки: ${Object.keys(hooks).join(', ') || 'нет'}.`,
-  ].join('. '),
-);
-if (vendor.problems.length && !opts.uninstall) {
-  warn(`внешние скилы: ${vendor.problems.join('; ')} — запустите node "${path.join(KIT_ROOT, 'scripts', 'vendor.mjs')}" и повторите установку`);
-}
-if (!opts.uninstall) for (const problem of nodeProblems()) warn(problem);
+if (opts.target === 'antigravity') {
+  installAntigravity(loaded, opts);
+} else {
+  const where = opts.scope === 'user' ? 'глобально (~/.claude)' : `проект ${opts.project}`;
+  console.log(`agent-kit ${kit.version} → Claude Code, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
+  const ownSkills = skills.filter((skill) => !skill.vendor).map((skill) => skill.name);
+  console.log(
+    [
+      `Скилы: ${ownSkills.join(', ') || 'нет'}; внешние: ${vendor.skills.length} из ${vendor.names.length} (skillOverrides: name-only)`,
+      `Субагенты: ${agents.map((agent) => agent.name).join(', ') || 'нет'}`,
+      `MCP: ${Object.keys(servers).join(', ') || 'нет'}`,
+      `Хуки: ${Object.keys(hooks).join(', ') || 'нет'}.`,
+    ].join('. '),
+  );
+  if (vendor.problems.length && !opts.uninstall) {
+    warn(`внешние скилы: ${vendor.problems.join('; ')} — запустите node "${path.join(KIT_ROOT, 'scripts', 'vendor.mjs')}" и повторите установку`);
+  }
+  if (!opts.uninstall) for (const problem of nodeProblems()) warn(problem);
 
-const claudeDir = opts.scope === 'user' ? path.join(os.homedir(), '.claude') : path.join(opts.project, '.claude');
-const removedVendor = syncSkills(path.join(claudeDir, 'skills'), skills, opts);
-syncAgents(path.join(claudeDir, 'agents'), agents, opts);
-if (opts.scope === 'user') syncUserMcp(servers, opts);
-else syncProjectMcp(opts.project, servers, opts);
-syncSettings(
-  path.join(claudeDir, opts.scope === 'user' ? 'settings.json' : 'settings.local.json'),
-  { hooks, overrideNames: opts.uninstall ? vendor.names : vendor.skills.map((skill) => skill.name), removedOverrides: removedVendor },
-  opts,
-  { backup: opts.scope === 'user' },
-);
+  const claudeDir = opts.scope === 'user' ? path.join(os.homedir(), '.claude') : path.join(opts.project, '.claude');
+  const removedVendor = syncSkills(path.join(claudeDir, 'skills'), skills, opts);
+  syncAgents(path.join(claudeDir, 'agents'), agents, opts);
+  if (opts.scope === 'user') syncUserMcp(servers, opts);
+  else syncProjectMcp(opts.project, servers, opts);
+  syncSettings(
+    path.join(claudeDir, opts.scope === 'user' ? 'settings.json' : 'settings.local.json'),
+    { hooks, overrideNames: opts.uninstall ? vendor.names : vendor.skills.map((skill) => skill.name), removedOverrides: removedVendor },
+    opts,
+    { backup: opts.scope === 'user' },
+  );
+}
 
 console.log('');
 const warnings = state.warnings.length ? ` Предупреждений: ${state.warnings.length}.` : '';
@@ -687,10 +833,16 @@ if (state.errors.length) console.log(`Готово с ошибками: ${state.
 else if (!state.changes) console.log(`Всё уже установлено, изменений нет.${warnings}`);
 else console.log(`${opts.dryRun ? 'План' : 'Готово'}: изменений — ${state.changes}.${warnings}`);
 if (!opts.uninstall && !opts.dryRun && !state.errors.length) {
-  console.log(
-    opts.scope === 'user'
-      ? `Дальше: перезапустите Claude Code; claude mcp list — серверы ${Object.keys(servers).join(', ')} должны быть Connected; /agents — субагенты набора. Журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`
-      : `Дальше: cd "${opts.project}" && claude — одобрите серверы из .mcp.json (${Object.keys(servers).join(', ')}); журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
-  );
+  if (opts.target === 'antigravity') {
+    console.log(
+      `Дальше: плагин доступен со следующего хода в Antigravity (страница Customizations → agent-kit). Журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
+    );
+  } else {
+    console.log(
+      opts.scope === 'user'
+        ? `Дальше: перезапустите Claude Code; claude mcp list — серверы ${Object.keys(servers).join(', ')} должны быть Connected; /agents — субагенты набора. Журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`
+        : `Дальше: cd "${opts.project}" && claude — одобрите серверы из .mcp.json (${Object.keys(servers).join(', ')}); журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
+    );
+  }
 }
 process.exitCode = state.errors.length ? 1 : 0;
