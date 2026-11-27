@@ -216,6 +216,15 @@ test('хук Antigravity: SessionStart, PreInvocation (дедупликация 
       assert.equal(r.status, 0);
       assert.deepEqual(JSON.parse(r.stdout), {});
     }
+
+    const emptyWs = spawnSync(process.execPath, [ROUTE, '--antigravity'], {
+      cwd: dir,
+      input: JSON.stringify({ hookEventName: 'PreInvocation', conversationId: conv, cwd: '', workspacePaths: [], invocationNum: 1, lastUserInput: 'почини ошибку в скрипте' }),
+      encoding: 'utf8',
+      env: { ...process.env, AGENT_KIT_LOG: 'off' },
+    });
+    assert.equal(emptyWs.status, 0);
+    assert.deepEqual(JSON.parse(emptyWs.stdout), {});
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

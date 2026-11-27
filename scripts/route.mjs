@@ -407,7 +407,7 @@ function emit(event, text, isAgy = false) {
 
 function onPrompt(input, started, isAgy = false) {
   const sessionId = input.session_id || input.conversationId;
-  const cwd = input.cwd || input.workspacePaths?.[0] || process.env.CLAUDE_PROJECT_DIR;
+  const cwd = input.cwd || input.workspacePaths?.[0] || (isAgy ? os.homedir() : process.env.CLAUDE_PROJECT_DIR);
   const prompt = String(isAgy ? (input.lastUserInput ?? input.prompt ?? '') : (input.prompt ?? ''));
   const trimmed = prompt.trim();
   const state = readState(sessionId);
@@ -457,7 +457,7 @@ function onSessionStart(input, started, isAgy = false) {
   const sessionId = input.session_id || input.conversationId;
   writeState(sessionId, { loaded: [], updated: Date.now() });
   cleanState();
-  const found = findProject(input.cwd || input.workspacePaths?.[0] || process.env.CLAUDE_PROJECT_DIR);
+  const found = findProject(input.cwd || input.workspacePaths?.[0] || (isAgy ? os.homedir() : process.env.CLAUDE_PROJECT_DIR));
   if (!found.file) {
     if (isAgy) emit('SessionStart', '', true);
     return;
