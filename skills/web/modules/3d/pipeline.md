@@ -30,6 +30,9 @@ node <kit>/scripts/optimize-3d.mjs public/models --check                        
 - The poster is shown until the scene is ready and stays as the fallback for reduced motion, no WebGL, `navigator.connection.saveData`, and low-end devices (`navigator.hardwareConcurrency <= 4` plus small screen).
 - Keep the poster and the first rendered frame pixel-aligned so the swap is invisible.
 
+## Multi-angle studio plates
+- On `product-showcase` pages backed by a `.glb` model, render 3–5 matching WebP studio plates (`lazy`, ~35–70 KB each) from the exact same Three.js lighting rig (e.g. stereo duo, macro speaker/grille texture, silhouette profile, top controls) so visual product storytelling continues cleanly down the entire page without extra WebGL contexts.
+
 ## Lighting and look
 - Bake lighting and ambient occlusion into textures where possible; real-time shadows only for one key light.
 - Environment lighting from a small HDR (≤ 1K) or `RoomEnvironment` through PMREM.

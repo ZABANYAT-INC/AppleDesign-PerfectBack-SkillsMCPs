@@ -117,7 +117,15 @@ function tagControls() {
       const top = Math.min(...boxes.map((box) => box.top));
       rect = new DOMRect(left, top, Math.max(...boxes.map((box) => box.right)) - left, Math.max(...boxes.map((box) => box.bottom)) - top);
     }
-    const visible = rect.width > 0 && rect.height > 0 && (el.checkVisibility ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : style.visibility !== 'hidden');
+    const srHidden =
+      rect.width <= 2 &&
+      rect.height <= 2 &&
+      (style.overflow === 'hidden' || style.clip === 'rect(0px, 0px, 0px, 0px)' || style.clipPath.includes('inset(50%)'));
+    const visible =
+      !srHidden &&
+      rect.width > 0 &&
+      rect.height > 0 &&
+      (el.checkVisibility ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : style.visibility !== 'hidden');
     const parentText = (el.parentElement?.innerText || '').replace(/\s+/g, ' ').trim();
     const ownText = (el.innerText || '').replace(/\s+/g, ' ').trim();
     const tag = el.tagName.toLowerCase();

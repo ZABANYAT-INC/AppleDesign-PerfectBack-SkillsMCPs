@@ -42,10 +42,16 @@ Tokens live in one place: `@theme` in the global stylesheet (Tailwind 4), mirror
 Utilities follow automatically: `bg-bg`, `text-fg`, `text-muted`, `bg-accent`, `font-display`, `text-display`, `rounded-card`, `shadow-card`, `ease-out-soft`.
 
 ## Color
-- 4–6 roles; colors defined in OKLCH so lightness steps are even. One accent, used for the main action and few highlights.
+- 4–6 roles; colors defined in OKLCH so lightness steps are even. One accent, used for the main action and few highlights; avoid introducing orphan hues on individual widgets.
+- Scope `color-scheme: dark` and `color-scheme: light` explicitly on sections matching their surface polarity — never leave a broad `light dark` hint that makes Safari paint dark-mode neon-blue OS controls inside a light section.
+- Style `<input type="range">`, checkboxes, and switches explicitly with `appearance: none` + brand track/thumb tokens instead of relying on unstyled OS widgets.
 - Contrast (WCAG 2.2 AA): body text ≥ 4.5:1, large text (≥ 24 px, or ≥ 18.7 px bold) ≥ 3:1, UI borders and icons ≥ 3:1. Check every text/background pair you actually use, in both themes.
 - No grey text on colored backgrounds: use a tint of the background hue for muted text instead.
 - Avoid pure black on pure white for large areas; tint both slightly.
+
+## Icons & technical illustrations
+- Use one consistent crisp vector icon pack (`@lucide/astro` in Astro, `lucide-react` in Next.js) OR extract/normalize SVGs via `node <kit>/scripts/icons.mjs search|get <names>` with uniform `stroke-width` (`1.5–1.75`) and `currentColor` so every icon recolors seamlessly from CSS tokens.
+- Keep decorative inline SVGs `<svg aria-hidden="true">` with semantic token colors (no hardcoded `#hex`). For product schematics and waveforms, animate `transform` / `opacity` on subtle hairline SVGs paired with real hardware imagery.
 
 ## Type
 - At most two families plus an optional mono. Variable fonts, self-hosted, `font-display: swap`; size-adjusted fallbacks to avoid layout shift.

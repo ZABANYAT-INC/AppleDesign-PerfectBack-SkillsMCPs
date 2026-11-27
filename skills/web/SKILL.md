@@ -33,6 +33,7 @@ Then classify (section 3), fill `PROJECT.md`, show a five-line summary and wait 
 | Decision | Rule |
 | --- | --- |
 | Profile | `app` — Next.js 16 + React 19 + shadcn/ui — if more than half of the screens are behind login, or realtime or complex client state is needed. Otherwise `showcase` — Astro 7 with islands. |
+| Archetype | `product-showcase` (single product/hardware landing: ~70% product visuals, animated plates and 3D + ~30% short copy across the entire page) · `service` (clinics, studios, agencies: ~50/50 editorial visuals and clear trust/booking) · `app` (dashboards, tools, admin UI: ~90% clean functional interface without theatrical pinning). |
 | Motion | L0 forms and docs · L1 default for apps · L2 default for marketing · L3 only with strong media and a story · L4 only if 3D strengthens the product. |
 | 3D | Only for physical or spatial products or an explicit ask, with a model or a way to get one. Always a poster fallback. |
 | Backend | Accounts, payments, stored forms, admin or CMS → yes, in the same repo (monolith). |
@@ -73,6 +74,7 @@ Scripts live in the kit root, not in this skill folder; the route hint and the s
 | `click-audit.mjs [--serve preview] [--shots]` | clicks every control at 375/768/1440, axe, screenshots |
 | `lighthouse.mjs [--pages /,/x]` | production build, mobile median of 3, profile budgets, what to fix first |
 | `optimize-3d.mjs in.glb out.glb` | glTF compression to budget, stats, optional R3F component |
+| `icons.mjs search\|get <names>` | search/extract clean `currentColor` SVGs from local Lucide or Iconify API |
 
 Subagents (read-only, return short reports): `design-critic` (screenshots vs DESIGN.md), `perf-a11y-auditor` (Lighthouse + click-audit + axe), `code-reviewer` (diff, boundaries, rails).
 External skills are listed by name only; the router names the ones that fit the task (GSAP, motion review, React performance, DevTools debugging). MCP: `chrome-devtools` (live browser, traces), `context7` (current library docs).

@@ -18,13 +18,14 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true,
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.08).texture;
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const { scene: model } = await loader.loadAsync('/models/product.glb');
 const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 model.traverse((obj) => {
   if (obj.isMesh && obj.material) {
+    obj.material.envMapIntensity = 0.85;
     for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
       if (obj.material[key]) obj.material[key].anisotropy = maxAniso;
     }
@@ -37,10 +38,12 @@ const render = () => { if (needsRender) { renderer.render(scene, camera); needsR
 renderer.setAnimationLoop(render);           // cheap: renders only when invalidated
 const invalidate = () => { needsRender = true; };
 ```
+- **Never clip 3D models in mid-air:** mount `<canvas>` full-bleed (`position: absolute; inset: 0`) across the entire section rather than inside an invisible sub-box (`h-[40svh] overflow-hidden`), so a model only ever meets real viewport/section edges or an opaque/frosted UI layer. For asymmetric split layouts, use `camera.setViewOffset(...)` instead of shrinking the canvas rectangle.
+- Frame from the model's `boundingSphere` against BOTH vertical and horizontal FOV: pull the camera back proportionally when `aspect < 1.25` so antennas, handles, and wide shapes stay unclipped across portrait and narrow viewports.
 - Render on demand: call `invalidate()` from scroll progress, pointer input or animation updates; idle scenes cost nothing.
 - Pause the loop off-screen (`IntersectionObserver` → `renderer.setAnimationLoop(null)`) and on `visibilitychange`.
 - Resize with a `ResizeObserver` on the canvas container; update `camera.aspect` and `renderer.setSize(w, h, false)`.
-- Keep `antialias: true` by default — WebGL2 MSAA prevents visible stair-stepping on curved or high-contrast silhouettes and thin parts. If using custom post-processing (`EffectComposer`), configure multisampled render targets (`samples: 4`) or `SMAAPass` and mark the canvas `data-aa="post"`. Only drop MSAA or cap DPR to `1.5` when real profiling shows frame drops below 60 fps.
+- Keep `antialias: true` by default and soften `RoomEnvironment` blur (`0.08`, `envMapIntensity: 0.85`) to avoid blocky reflections on glossy dark hardware. If using custom post-processing (`EffectComposer`), configure multisampled targets (`samples: 4`) or `SMAAPass` and mark the canvas `data-aa="post"`.
 - Drive scroll-linked motion from GSAP ScrollTrigger progress (see `motion/scroll-story`), not from scroll events.
 - Dispose on teardown: geometries, materials, textures, render targets, `renderer.dispose()`; remove listeners.
 

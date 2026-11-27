@@ -7,6 +7,7 @@ import { defineConfig } from 'astro/config';
 export default defineConfig({
   // Production origin: canonical URLs, sitemap and robots.txt use it (ship/checklist).
   site: '{{site}}',
+  build: { inlineStylesheets: 'always' },
   integrations: [sitemap()],
   vite: { plugins: [tailwindcss()] },
 });

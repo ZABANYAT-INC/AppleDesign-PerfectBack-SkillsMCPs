@@ -22,6 +22,7 @@ import { buildReport, claudeArgs, displayArgs, locateRoot, parseBrief, parseStre
 import { biomeIssues, postEdit, postInvocation, stop } from './rails.mjs';
 import { buildContext, decide, loadCatalog, render, vendorHints } from './route.mjs';
 import { slopLint } from './slop-lint.mjs';
+import { normalizeSvg, searchLocalIcons } from './icons.mjs';
 import { lockedSkills, readLock, skillState } from './vendor.mjs';
 
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `kit-${name}-`));
@@ -338,6 +339,19 @@ test('click-audit: сводка проблем по видам', () => {
   assert.equal(ISSUES['sticky-overlap'].severity, 'error');
   assert.equal(ISSUES['webgl-no-aa'].severity, 'error');
   assert.deepEqual(summarizeClick({ pages }), { errors: 3, warnings: 1, kinds: { 'target-size': 1, 'sticky-overlap': 1, 'webgl-no-aa': 1, cursor: 1 } });
+});
+
+test('icons: локальный поиск и нормализация SVG под currentColor', () => {
+  const dir = tmp('icons');
+  write(dir, 'package.json', '{"name":"x"}');
+  write(dir, 'node_modules/lucide-static/icons/battery-charging.svg', '<svg viewBox="0 0 24 24" class="lucide"><path stroke="#ff0000" d="M5 18H3"/></svg>');
+  const hits = searchLocalIcons(dir, ['battery']);
+  assert.deepEqual(hits.map((h) => h.id), ['lucide:battery-charging']);
+  const out = normalizeSvg('<svg viewBox="0 0 24 24" class="x"><path stroke="#123456" d="M5 18H3"/></svg>', { strokeWidth: 1.5, size: 20 });
+  assert.match(out, /width="20" height="20"/);
+  assert.match(out, /stroke="currentColor" stroke-width="1.5"/);
+  assert.match(out, /aria-hidden="true"/);
+  assert.doesNotMatch(out, /#123456|class="x"/);
 });
 
 test('pilot: бриф, изоляция claude, разбор stream-json, отчёт', () => {

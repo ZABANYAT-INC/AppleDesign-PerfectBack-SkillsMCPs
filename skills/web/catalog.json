@@ -18,7 +18,7 @@
     },
     "architecture/astro": {
       "title": "рецепт «Витрина»: Astro 7, острова, GSAP, three.js",
-      "tokens": 1218
+      "tokens": 1278
     },
     "architecture/next": {
       "title": "рецепт «Приложение»: Next.js 16, React 19, shadcn/ui",
@@ -33,16 +33,16 @@
     },
     "design/direction": {
       "title": "бриф → 2–3 направления → референсы → токен-план",
-      "tokens": 1038,
+      "tokens": 1245,
       "note": "Directions journal: {kit}/.logs/directions.jsonl (create it if missing)."
     },
     "design/tokens": {
       "title": "токены в @theme: цвета, шрифты, сетка, отступы",
-      "tokens": 872
+      "tokens": 1123
     },
     "design/critique": {
       "title": "признаки слопа и цикл критики по скриншотам",
-      "tokens": 998,
+      "tokens": 1173,
       "skills": [
         "web-design-guidelines"
       ]
@@ -72,7 +72,7 @@
     },
     "motion/scroll-story": {
       "title": "L3: ScrollTrigger, закрепление, скраб видео и кадров",
-      "tokens": 1151,
+      "tokens": 1248,
       "skills": [
         "gsap-scrolltrigger",
         "gsap-react"
@@ -80,11 +80,11 @@
     },
     "3d/pipeline": {
       "title": "сжатие моделей, бюджеты, постеры",
-      "tokens": 920
+      "tokens": 1014
     },
     "3d/runtime": {
       "title": "three.js и R3F: рендер по требованию, LOD, фоллбеки",
-      "tokens": 1108
+      "tokens": 1255
     },
     "ux/core": {
       "title": "состояния, обратная связь, доступность, INP",

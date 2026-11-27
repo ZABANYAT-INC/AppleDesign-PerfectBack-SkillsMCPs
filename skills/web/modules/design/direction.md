@@ -18,9 +18,16 @@ Each direction is a card of 6–8 lines:
 - **Motion character** and level (L0–L4), one signature moment.
 - **Risk:** what could go wrong with this choice.
 
-The options must differ on at least three axes: color temperature, type genre, layout density, imagery, motion. One safe, one bold, one unexpected-but-fitting is a good spread. Note: the vendor `apple-design` skill covers iOS/macOS touch gestures & spring physics, **not** Apple product marketing web pages. For hardware/product showcases:
-- Stage hero objects and 3D scenes **full-bleed directly into the page backdrop** (zero `1px` bordered SaaS cards or rectangle frames around the hardware or its control dock).
-- Harmonize background polarity, lighting rig, and accent hue with the physical product asset's real materials/details (never impose a clashing color story).
+The options must differ on at least three axes: color temperature, type genre, layout density, imagery, motion. One safe, one bold, one unexpected-but-fitting is a good spread.
+
+## 3a. Visual density by archetype (`PROJECT.md → archetype`)
+- **`product-showcase`** (single flagship hardware/product page in the Apple tradition): maintain **~70% visuals / ~30% concise captions across the ENTIRE page**, not only the hero. Lower sections must still center product visuals, studio plates, or live animated schematics paired with short captions — never drop into walls of text or grey SaaS cards below the fold.
+- **`service`** (clinics, studios, agencies, local businesses): balanced **~50/50** editorial photography, trust markers, and clear booking UX.
+- **`app`** (SaaS dashboards, panels, tools): **~90% clean functional UI**; prioritize clarity, dense navigation, and speed without theatrical scroll-pinning.
+
+Note: the vendor `apple-design` skill covers iOS/macOS touch gestures & spring physics, **not** Apple product marketing web pages. For hardware/product showcases:
+- Stage hero objects and 3D scenes **full-bleed directly into the page backdrop** (zero `1px` bordered SaaS cards or rectangle frames around the hardware or its control dock, and never slice a 3D model against an invisible floating box edge).
+- Harmonize background polarity, lighting rig, and accent hue with the physical product asset's real materials/details (never impose a clashing color story or raw OS blue controls).
 - Alternate visual polarity and density across sections (e.g. dark studio theatre hero/story ↔ crisp light gallery editorial specs/engineering) and design hero/pinned heights with viewport-proportional sizing (`clamp` / `svh`) so short laptop windows (`1280×680`) never clip or crowd.
 
 ## 4. Avoid the AI defaults

@@ -26,8 +26,9 @@ mm.add('(prefers-reduced-motion: no-preference) and (min-width: 768px)', () => {
 
 ## Viewport fit & zero sticky overlap
 - **Never** make a heading or tab bar `position: sticky` inside the same column directly above scrolling story cards: scrolling cards will leak through any gap beneath the navbar and clip awkwardly under the sticky header.
-- On desktop (`≥ 1024 px`), pin a single full-viewport stage wrapper sized to `height: calc(100svh - var(--nav-h))` with `start: 'top <nav-h>'` and `overflow-hidden`. Cross-fade active chapter text inside a dedicated fixed slot rather than sliding cards past a sticky heading.
-- Toggle `aria-hidden="true"` and `inert` on inactive pinned chapters so `click-audit` and screen readers only see active slide copy; on `< 1024 px`, `no-js`, and `prefers-reduced-motion: reduce`, render a clean non-sticky document flow with all chapters visible.
+- **Full-viewport 3D stage:** mount a scroll-driven 3D `<canvas>` full-bleed (`lg:absolute lg:inset-0 lg:h-full lg:w-full`) across the entire pinned wrapper (`calc(100svh - var(--nav-h))`) and offset framing via `camera.setViewOffset(...)` instead of boxing the canvas into a narrower column, so the 3D object never slices against an invisible mid-air border.
+- **Zero mobile TBT bloat:** dynamically `import('gsap')` and `ScrollTrigger` **only** when `(min-width: 1024px) and (prefers-reduced-motion: no-preference)` matches, and avoid eager `IntersectionObserver` `rootMargin` immediately below a `100svh` hero so mobile never pays JS/WebGL parse cost at startup.
+- Toggle `aria-hidden="true"` and `inert` on inactive pinned chapters so `click-audit` and screen readers only see active slide copy; keep all slides unhidden in SSR HTML so `< 1024 px`, `no-js`, and `prefers-reduced-motion: reduce` render cleanly in document flow.
 - Verify mid-scroll states (`25% / 50% / 75%`) and compact laptop height (`1280×680`) in `click-audit.mjs` so pinned and sticky regions never collide.
 
 ## Video scrub
