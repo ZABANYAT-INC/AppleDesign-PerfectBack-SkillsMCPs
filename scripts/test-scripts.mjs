@@ -552,6 +552,9 @@ test('установщик antigravity: user и project плагин, повто
   assert.match(critic, /^mainAgent: false$/m);
   assert.doesNotMatch(critic, /disallowedTools/);
   assert.ok(!critic.includes('{kit}') && critic.includes(path.join(KIT_ROOT, 'scripts')));
+  const perf = fs.readFileSync(path.join(pluginDir, 'agents', 'perf-a11y-auditor.md'), 'utf8');
+  assert.doesNotMatch(perf, /call_mcp_tool/);
+  assert.match(perf, /- read_file[\s\S]*- run_command[\s\S]*- manage_task/);
 
   const second = installAgy(['--scope', 'user'], home);
   assert.equal(second.status, 0, second.stdout + second.stderr);

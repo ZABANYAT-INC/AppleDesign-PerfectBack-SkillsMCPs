@@ -669,7 +669,6 @@ function convertAgentForAntigravity(agent) {
   let description = descMatch ? descMatch[1].trim() : '';
   if (description.length >= 2 && /^(["']).*\1$/.test(description)) description = description.slice(1, -1);
   const tools = ['read_file', 'run_command', 'manage_task'];
-  if (agent.name === 'perf-a11y-auditor') tools.push('call_mcp_tool');
   const frontmatter = [
     '---',
     `name: ${agent.name}`,
