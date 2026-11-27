@@ -14,7 +14,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
@@ -22,6 +22,14 @@ scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnviron
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const { scene: model } = await loader.loadAsync('/models/product.glb');
+const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+model.traverse((obj) => {
+  if (obj.isMesh && obj.material) {
+    for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
+      if (obj.material[key]) obj.material[key].anisotropy = maxAniso;
+    }
+  }
+});
 scene.add(model);
 
 let needsRender = true;
@@ -32,13 +40,13 @@ const invalidate = () => { needsRender = true; };
 - Render on demand: call `invalidate()` from scroll progress, pointer input or animation updates; idle scenes cost nothing.
 - Pause the loop off-screen (`IntersectionObserver` → `renderer.setAnimationLoop(null)`) and on `visibilitychange`.
 - Resize with a `ResizeObserver` on the canvas container; update `camera.aspect` and `renderer.setSize(w, h, false)`.
-- `antialias: false` + DPR up to 2 usually looks as good and is faster; add FXAA/SMAA only if edges flicker.
+- Keep `antialias: true` by default — WebGL2 MSAA prevents visible stair-stepping on curved or high-contrast silhouettes and thin parts. If using custom post-processing (`EffectComposer`), configure multisampled render targets (`samples: 4`) or `SMAAPass` and mark the canvas `data-aa="post"`. Only drop MSAA or cap DPR to `1.5` when real profiling shows frame drops below 60 fps.
 - Drive scroll-linked motion from GSAP ScrollTrigger progress (see `motion/scroll-story`), not from scroll events.
 - Dispose on teardown: geometries, materials, textures, render targets, `renderer.dispose()`; remove listeners.
 
 ## React Three Fiber + drei
 ```tsx
-<Canvas frameloop="demand" dpr={[1, 2]} gl={{ antialias: false, powerPreference: 'high-performance' }} camera={{ fov: 35, position: [0, 0, 6] }}>
+<Canvas frameloop="demand" dpr={[1, 2]} gl={{ antialias: true, powerPreference: 'high-performance' }} camera={{ fov: 35, position: [0, 0, 6] }}>
   <PerformanceMonitor onDecline={() => setDpr(1)} />
   <Suspense fallback={null}>
     <Environment preset="studio" resolution={256} />
@@ -56,4 +64,4 @@ const invalidate = () => { needsRender = true; };
 - 60 fps while interacting (DevTools Performance, or `renderer.info.render.calls` and `.triangles` logged once in dev).
 - GPU memory stable after navigating away and back (no leaks).
 - No long tasks > 50 ms on the main thread during load; decoding happens in workers (Meshopt/Draco/Basis do).
-- Poster and first frame aligned; reduced-motion and mobile fallbacks reviewed in screenshots.
+- Inspect the **live interactive `<canvas>`** (not just the static poster) at DPR 2 (`click-audit.mjs` saves `-canvas-*.png`) on high-contrast curved silhouettes and thin geometry; reduced-motion and mobile fallbacks reviewed in screenshots.

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // click-audit — «прокликать всё» в Playwright (ux/core): размер зоны нажатия, доступное имя, видимый фокус после Tab,
-// курсор, реакция на клик, битые внутренние ссылки, горизонтальный скролл на 375 px, контент, скрытый без JS
-// и при reduced motion, axe (WCAG 2.2 AA). Скриншоты 375/768/1440 (вся страница и первый экран).
+// курсор, реакция на клик, битые внутренние ссылки, горизонтальный скролл на всех ширинах, перекрытие при скролле,
+// antialias у WebGL <canvas>, контент, скрытый без JS и при reduced motion, axe (WCAG 2.2 AA).
+// Скриншоты: 375/768/1024/1280x680/1440 (вся страница и первый экран) + мид-скролл + живой 3D canvas.
 //
 //   node click-audit.mjs [url…] [--project <папка>] [--serve dev|preview] [--pages /,/pricing] [--shots] [--json]
 // Playwright берётся из node_modules проекта (@playwright/test или playwright), axe — из @axe-core/playwright.
@@ -10,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { detectFramework, detectPM, findPackageRoot, importFrom, isMain, isUp, logDir, parseArgs, pmRun, readPackage, rel, resolveFrom, run, slug, startServer } from './lib/common.mjs';
 
-const USAGE = `click-audit — интерактив, фокус, клики, axe и скриншоты 375/768/1440.
+const USAGE = `click-audit — интерактив, фокус, клики, скролл-перекрытия, 3D AA, axe и скриншоты 375/768/1024/1280x680/1440.
 
   node click-audit.mjs [url…] [параметры]
 
@@ -25,7 +26,13 @@ const USAGE = `click-audit — интерактив, фокус, клики, axe
   --json                полный отчёт в stdout (всегда пишется в .logs/click-audit/report.json)
 Код выхода: 0 — без ошибок, 1 — есть ошибки, 2 — нет сервера, Playwright или неверные параметры.`;
 
-const WIDTHS = [375, 768, 1440];
+const VIEWPORTS = [
+  { label: '375', width: 375, height: 812, mobile: true, dpr: 2 },
+  { label: '768', width: 768, height: 1024, mobile: false, dpr: 1 },
+  { label: '1024', width: 1024, height: 768, mobile: false, dpr: 1 },
+  { label: '1280x680', width: 1280, height: 680, mobile: false, dpr: 2, midScroll: [0.25, 0.5, 0.75] },
+  { label: '1440', width: 1440, height: 900, mobile: false, dpr: 2, midScroll: [0.5], checkCanvas: true },
+];
 const DEFAULT_PORT = { astro: 4321, next: 3000 };
 const RISKY = /delete|remove|destroy|log ?out|sign ?out|unsubscribe|pay|purchase|buy|checkout|order|удал|выйти|выход|отпис|оплат|купить|заказ/i;
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
@@ -40,8 +47,10 @@ export const ISSUES = {
   'dead-click': { severity: 'error', hint: 'click changes nothing: no navigation, DOM change, request, dialog or scroll' },
   'click-error': { severity: 'error', hint: 'click throws a console error or page error' },
   'covered': { severity: 'error', hint: 'element is covered by another element and cannot be clicked' },
+  'sticky-overlap': { severity: 'error', hint: 'sticky element overlaps visible text or traps clipped content during scroll' },
+  'webgl-no-aa': { severity: 'error', hint: 'WebGL context created with antialias: false — enable antialias: true (or mark data-aa="post")' },
   'broken-link': { severity: 'error', hint: 'internal link returns 4xx/5xx' },
-  'h-scroll': { severity: 'error', hint: 'horizontal scroll at 375 px — something is wider than the viewport' },
+  'h-scroll': { severity: 'error', hint: 'horizontal scroll — something is wider than the viewport' },
   'console-error': { severity: 'error', hint: 'console or page error on load' },
   'failed-request': { severity: 'error', hint: 'same-origin resource failed to load (4xx/5xx)' },
   axe: { severity: 'error', hint: 'axe: serious or critical WCAG violation' },
@@ -226,6 +235,91 @@ function crowded(control, controls) {
   });
 }
 
+function checkScrollOverlap() {
+  const vh = window.innerHeight;
+  const stickyEls = [];
+  const headerBottoms = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    const s = getComputedStyle(el);
+    if (!['sticky', 'fixed'].includes(s.position)) continue;
+    if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) < 0.2) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 16 || rect.bottom <= 0 || rect.top >= vh) continue;
+    const isHeader = Boolean(el.closest('header, nav') || ['HEADER', 'NAV'].includes(el.tagName));
+    if (isHeader && rect.top <= 24 && rect.height <= 160) headerBottoms.push(rect.bottom);
+    else if (!isHeader && s.position === 'sticky' && rect.width >= 40) stickyEls.push({ el, rect });
+  }
+  const headerBottom = headerBottoms.length ? Math.max(...headerBottoms) : 0;
+  if (!stickyEls.length) return [];
+
+  const textBlocks = [];
+  for (const el of document.body.querySelectorAll('h1, h2, h3, h4, p, li, blockquote, figcaption, dt, dd')) {
+    if (el.closest('[aria-hidden="true"], [inert], [hidden], template, noscript, nav, header, [role="menu"], [popover]')) continue;
+    const ownText = (el.innerText || '').replace(/\s+/g, ' ').trim();
+    if (ownText.length < 4) continue;
+    let node = el;
+    let visible = true;
+    while (node && node !== document.body) {
+      const s = getComputedStyle(node);
+      if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) < 0.2) {
+        visible = false;
+        break;
+      }
+      node = node.parentElement;
+    }
+    if (!visible) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 10 || rect.bottom <= 0 || rect.top >= vh) continue;
+    textBlocks.push({ el, rect, text: ownText.slice(0, 48) });
+  }
+
+  const hits = [];
+  for (const sticky of stickyEls) {
+    const sr = sticky.rect;
+    if (headerBottom > 0 && sr.top < headerBottom - 8 && sr.bottom > headerBottom) {
+      hits.push(`sticky element overlaps top header (${Math.round(sr.top)}px < ${Math.round(headerBottom)}px)`);
+    }
+    for (const block of textBlocks) {
+      if (sticky.el.contains(block.el) || block.el.contains(sticky.el)) continue;
+      const tr = block.rect;
+      const ox = Math.min(sr.right, tr.right) - Math.max(sr.left, tr.left);
+      if (ox < 24) continue;
+      const oy = Math.min(sr.bottom, tr.bottom) - Math.max(sr.top, tr.top);
+      if (oy >= 12) {
+        hits.push(`sticky covers "${block.text}" by ${Math.round(oy)}px`);
+        continue;
+      }
+      if (headerBottom > 0 && sr.top > headerBottom + 4 && tr.top < sr.top && tr.bottom > headerBottom + 4 && tr.bottom <= sr.top + 8) {
+        const visibleBand = tr.bottom - Math.max(tr.top, headerBottom);
+        if (visibleBand < Math.min(44, tr.height * 0.75)) hits.push(`text "${block.text}" peeks above sticky under header (${Math.round(visibleBand)}px)`);
+      }
+    }
+  }
+  return [...new Set(hits)].slice(0, 3);
+}
+
+function inspectWebglCanvases() {
+  const out = [];
+  const canvases = [...document.querySelectorAll('canvas')];
+  for (let i = 0; i < canvases.length; i += 1) {
+    const c = canvases[i];
+    const meta = c.__kaWebgl;
+    if (!meta) continue;
+    const r = c.getBoundingClientRect();
+    const s = getComputedStyle(c);
+    const visible = r.width >= 120 && r.height >= 120 && s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.35;
+    out.push({
+      i,
+      type: meta.type,
+      requestedAntialias: meta.requestedAntialias,
+      actualAntialias: meta.actualAntialias,
+      postAA: c.hasAttribute('data-aa'),
+      visible,
+    });
+  }
+  return out;
+}
+
 async function scrollThrough(page) {
   await page.evaluate(async () => {
     const step = Math.max(300, Math.round(window.innerHeight * 0.7));
@@ -268,28 +362,108 @@ async function loadPage(context, url, issues, label) {
 
 async function shoot(browser, url, base, outDir, issues, storageState, maxHeight) {
   const shots = [];
-  for (const width of WIDTHS) {
-    const mobile = width < 768;
-    const context = await browser.newContext({ viewport: { width, height: mobile ? 812 : width < 1200 ? 1024 : 900 }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1, storageState });
-    const { page } = await loadPage(context, url, width === 1440 ? issues : null, `${width}px`);
-    await scrollThrough(page);
+  const overlapSeen = new Set();
+  for (const vp of VIEWPORTS) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      isMobile: vp.mobile,
+      hasTouch: vp.mobile,
+      deviceScaleFactor: vp.dpr,
+      storageState,
+    });
+    if (vp.checkCanvas) {
+      await context.addInitScript(() => {
+        const orig = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function wrappedGetContext(type, attrs) {
+          const ctx = orig.call(this, type, attrs);
+          if (typeof type === 'string' && /webgl/i.test(type)) {
+            let actual = null;
+            try {
+              actual = ctx?.getContextAttributes?.()?.antialias ?? null;
+            } catch {
+              actual = null;
+            }
+            this.__kaWebgl = { type, requestedAntialias: attrs?.antialias !== false, actualAntialias: actual };
+          }
+          return ctx;
+        };
+      });
+    }
+    const { page } = await loadPage(context, url, vp.label === '1440' ? issues : null, vp.label);
+
+    if (vp.checkCanvas) {
+      // Дать 3D-сцене в hero (или ленивой при наведении) инициализироваться и проверить antialias.
+      await page.mouse.move(Math.round(vp.width * 0.5), Math.round(vp.height * 0.45)).catch(() => {});
+      await page.waitForTimeout(900);
+      const heroCanvases = await page.evaluate(inspectWebglCanvases);
+      for (const info of heroCanvases) {
+        if (!info.requestedAntialias && !info.postAA) {
+          issues.push({ id: 'webgl-no-aa', where: vp.label, text: `canvas[${info.i}] (${info.type}) requested antialias: false` });
+        }
+        if (info.visible) {
+          const crop = path.join(outDir, `${base}-canvas-${info.i}.png`);
+          await page.locator('canvas').nth(info.i).screenshot({ path: crop }).catch(() => {});
+          if (fs.existsSync(crop)) shots.push(crop);
+        }
+      }
+    }
+
+    const capturedMid = new Set();
+    if (!vp.mobile) {
+      const totalScroll = await page.evaluate(() => Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
+      for (const pct of [0.25, 0.5, 0.75]) {
+        const y = Math.round(totalScroll * pct);
+        await page.evaluate((pos) => window.scrollTo(0, pos), y);
+        await page.waitForTimeout(350);
+        for (const msg of await page.evaluate(checkScrollOverlap)) {
+          const key = `${vp.label}:${msg}`;
+          if (!overlapSeen.has(key)) {
+            overlapSeen.add(key);
+            issues.push({ id: 'sticky-overlap', where: `${vp.label} @${Math.round(pct * 100)}%`, text: msg });
+          }
+        }
+        if (vp.midScroll?.includes(pct)) {
+          const shotPath = path.join(outDir, `${base}-${vp.label}-scroll-${Math.round(pct * 100)}.png`);
+          await page.screenshot({ path: shotPath });
+          shots.push(shotPath);
+          capturedMid.add(pct);
+        }
+        if (vp.checkCanvas) {
+          const midCanvases = await page.evaluate(inspectWebglCanvases);
+          for (const info of midCanvases) {
+            const crop = path.join(outDir, `${base}-canvas-${info.i}.png`);
+            if (!fs.existsSync(crop) && !info.requestedAntialias && !info.postAA) {
+              issues.push({ id: 'webgl-no-aa', where: `${vp.label} @${Math.round(pct * 100)}%`, text: `canvas[${info.i}] (${info.type}) requested antialias: false` });
+            }
+            if (!fs.existsSync(crop) && info.visible) {
+              await page.locator('canvas').nth(info.i).screenshot({ path: crop }).catch(() => {});
+              if (fs.existsSync(crop)) shots.push(crop);
+            }
+          }
+        }
+      }
+    }
+
+    if (capturedMid.size === 0) await scrollThrough(page);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(300);
-    const fold = path.join(outDir, `${base}-${width}-fold.png`);
+    await page.waitForTimeout(350);
+    const fold = path.join(outDir, `${base}-${vp.label}-fold.png`);
     await page.screenshot({ path: fold });
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
-    const full = path.join(outDir, `${base}-${width}.png`);
-    await page.screenshot({ path: full, fullPage: true, clip: { x: 0, y: 0, width, height: Math.min(height, maxHeight) } });
+    const full = path.join(outDir, `${base}-${vp.label}.png`);
+    await page.screenshot({ path: full, fullPage: true, clip: { x: 0, y: 0, width: vp.width, height: Math.min(height, maxHeight) } });
     shots.push(full, fold);
-    if (mobile) {
-      const over = await page.evaluate(overflow);
-      if (over) issues.push({ id: 'h-scroll', where: `${width}px`, text: `page ${over.width}px wide in a ${over.viewport}px viewport: ${over.offenders.join('; ') || 'offender not found'}` });
+
+    const over = await page.evaluate(overflow);
+    if (over) issues.push({ id: 'h-scroll', where: vp.label, text: `page ${over.width}px wide in a ${over.viewport}px viewport: ${over.offenders.join('; ') || 'offender not found'}` });
+
+    if (vp.mobile) {
       const controls = (await page.evaluate(tagControls)).filter((control) => control.visible && !control.disabled);
       for (const control of controls) {
         const small = !control.inline && (control.w < 24 || control.h < 24);
-        if (small && crowded(control, controls)) issues.push({ id: 'target-size', where: `${width}px`, text: `${control.tag} "${control.name}" ${control.w}×${control.h} · ${control.sel}` });
-        else if (!control.inline && (small || ((control.w < 44 || control.h < 44) && ['button', 'summary'].includes(control.tag)))) issues.push({ id: 'touch-size', where: `${width}px`, text: `${control.tag} "${control.name}" ${control.w}×${control.h} · ${control.sel}` });
-        if (['input', 'select', 'textarea'].includes(control.tag) && control.fontSize < 16 && !['checkbox', 'radio', 'range', 'color', 'submit', 'button'].includes(control.type)) issues.push({ id: 'input-zoom', where: `${width}px`, text: `${control.tag} "${control.name}" ${control.fontSize}px` });
+        if (small && crowded(control, controls)) issues.push({ id: 'target-size', where: vp.label, text: `${control.tag} "${control.name}" ${control.w}×${control.h} · ${control.sel}` });
+        else if (!control.inline && (small || ((control.w < 44 || control.h < 44) && ['button', 'summary'].includes(control.tag)))) issues.push({ id: 'touch-size', where: vp.label, text: `${control.tag} "${control.name}" ${control.w}×${control.h} · ${control.sel}` });
+        if (['input', 'select', 'textarea'].includes(control.tag) && control.fontSize < 16 && !['checkbox', 'radio', 'range', 'color', 'submit', 'button'].includes(control.type)) issues.push({ id: 'input-zoom', where: vp.label, text: `${control.tag} "${control.name}" ${control.fontSize}px` });
       }
     }
     await context.close();
@@ -491,7 +665,7 @@ export function summarize(pages, { max = 4 } = {}) {
       for (const item of items.slice(0, max)) lines.push(`    [${item.where}] ${item.text}`);
       if (items.length > max) lines.push(`    … +${items.length - max}`);
     }
-    if (page.shots?.length) lines.push(`Screenshots: ${page.shots.filter((s) => !s.endsWith('-fold.png')).join(', ')} (+ -fold.png first screens)`);
+    if (page.shots?.length) lines.push(`Screenshots: ${page.shots.filter((s) => !s.endsWith('-fold.png') && !/-scroll-\d+\.png$/.test(s)).join(', ')} (+ -fold.png, -scroll-*.png, -canvas-*.png)`);
   }
   return { text: lines.join('\n'), errors, warnings };
 }

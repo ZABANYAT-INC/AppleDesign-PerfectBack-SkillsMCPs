@@ -19,7 +19,7 @@ Mirrors `@theme` in the global stylesheet; change both together.
 - Signature moment:
 
 ## References
-- URL — what we take from it
+- URL — measured (`h1`/`body` scale, polarity, full-bleed vs boxed, scroll pattern) — what we take and avoid
 
 ## Reviews
 | Date | Widths | Verdict | Fixes |

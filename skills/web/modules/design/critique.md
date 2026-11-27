@@ -3,14 +3,16 @@
 Use for "it looks cheap", redesigns, and as the last pass before a section is done. Work from screenshots, not from code.
 
 ## Loop (max three rounds)
-1. Screenshots of the page at 375, 768 and 1440 px, full page plus the first screen: `node <kit>/scripts/click-audit.mjs --shots --serve dev` (`<kit>` = the agent-kit root from the route hint; files in `.logs/click-audit/`).
-2. Compare with `DESIGN.md`: direction, tokens, signature moment.
-3. List at most five issues, ordered by impact, each with the fix. Better: delegate to the `design-critic` subagent (it shoots, reads `DESIGN.md` and this checklist, returns ≤ 10 lines) — a fresh pair of eyes catches what the builder no longer sees. For interface details (forms, focus, copy, touch) the `web-design-guidelines` skill is a second checklist.
+1. Screenshots of the page at 375, 768, 1024, 1280×680 (real laptop height) and 1440 px, full page, first screen, mid-scroll (`-scroll-*`), and active WebGL `<canvas>` (`-canvas-*`): `node <kit>/scripts/click-audit.mjs --shots --serve dev` (`<kit>` = the agent-kit root from the route hint; files in `.logs/click-audit/`).
+2. Compare against **both** `DESIGN.md` **and the craft bar of live references** (spatial generosity, full-bleed staging, typographic hierarchy, scroll choreography, polarity shifts). If `DESIGN.md` itself resulted in boxed SaaS monotony or weak staging, call for a layout redesign rather than micro-tweaks.
+3. List at most five issues, ordered by impact, each with the fix. Better: delegate to the `design-critic` subagent (it shoots, reads `DESIGN.md`, this checklist and all screenshots including `-scroll-*` and `-canvas-*`, and returns concise fixes) — a fresh pair of eyes catches what the builder no longer sees. For interface details (forms, focus, copy, touch) the `web-design-guidelines` skill is a second checklist.
 4. Fix, re-shoot, compare. Stop after three rounds and write what's left to `PROJECT.md → Now`.
 
 ## Slop signals
 **Composition**
 - Every section is the same centered stack: eyebrow, heading, paragraph, three cards.
+- Product or 3D hardware hero/stage trapped in bordered SaaS cards (`1px` frame + card background + boxed controls) instead of full-bleed staging.
+- Sticky elements overlapping scrolling text (`-scroll-*` reveals leaked lines or sliced cards) or fixed `rem` stage heights overflowing/crowding a `1280×680` laptop viewport.
 - No focal point: everything is the same size and weight. One screen, one hero element.
 - Cards nested in cards; boxes around everything; equal gutters everywhere.
 
@@ -21,7 +23,12 @@ Use for "it looks cheap", redesigns, and as the last pass before a section is do
 **Color**
 - Purple-blue gradients, glowing blobs, glassmorphism without reason.
 - Grey text on colored backgrounds; pure black; accent color on half of the elements.
+- Palette or lighting clashing with the colors/materials of the product photo or 3D model (`-canvas-*`).
 - The known clusters: cream + serif + terracotta; near-black + acid green; hairline "newspaper" grids.
+
+**3D & Media**
+- Aliased/jagged "staircase" edges on live WebGL silhouettes or pixelated decals in `-canvas-*` (MSAA missing or mesh over-simplified).
+- Hero copy floating with no breathing room above/beside the media at laptop heights.
 
 **Content and chrome**
 - Lorem ipsum, fake logos, stock photos of people pointing at laptops, emoji as icons.

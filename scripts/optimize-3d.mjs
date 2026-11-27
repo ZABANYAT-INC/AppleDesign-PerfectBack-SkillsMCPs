@@ -21,6 +21,7 @@ const USAGE = `optimize-3d — сжать модель и проверить б�
   --configurator        бюджет 3 МБ вместо 1,5 МБ и сохранить части (как --keep-parts)
   --keep-parts          не склеивать меши и узлы, не сводить материалы в палитру — части остаются
                         адресуемыми по именам (смена цвета, разнесённый вид, анимация частей)
+  --no-simplify         не упрощать геометрию (--simplify false) — для гладких силуэтов и тонких деталей
   --compress meshopt    meshopt (по умолчанию) | draco | quantize | none
   --textures webp       webp (по умолчанию) | avif | ktx2 (нужен KTX-Software) | auto (формат исходника)
   --texture-size 2048   максимальная сторона текстуры
@@ -69,6 +70,7 @@ export function optimizeArgs(input, output, opts) {
   args.push('--compress', opts.compress === 'none' ? 'false' : (opts.compress ?? 'meshopt'));
   args.push('--texture-compress', opts.textures ?? 'webp');
   args.push('--texture-size', String(opts.textureSize ?? 2048));
+  if (opts.noSimplify) args.push('--simplify', 'false');
   if (opts.keepParts) args.push('--join-named', 'false', '--flatten', 'false', '--palette', 'false');
   return args;
 }
@@ -165,7 +167,7 @@ export function optimize(input, output, opts = {}) {
 function main() {
   const opts = parseArgs(
     process.argv.slice(2),
-    { configurator: 'bool', 'keep-parts': 'bool', compress: 'string', textures: 'string', 'texture-size': 'number', 'budget-mb': 'number', 'max-tris': 'number', jsx: 'string', check: 'bool', json: 'bool' },
+    { configurator: 'bool', 'keep-parts': 'bool', 'no-simplify': 'bool', compress: 'string', textures: 'string', 'texture-size': 'number', 'budget-mb': 'number', 'max-tris': 'number', jsx: 'string', check: 'bool', json: 'bool' },
     USAGE,
     { positional: 2 },
   );
@@ -191,6 +193,7 @@ function main() {
   const settings = {
     configurator: opts.configurator,
     keepParts: opts['keep-parts'] || opts.configurator,
+    noSimplify: opts['no-simplify'],
     compress: opts.compress,
     textures: opts.textures,
     textureSize: opts['texture-size'],

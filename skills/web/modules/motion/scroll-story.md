@@ -24,6 +24,12 @@ mm.add('(prefers-reduced-motion: no-preference) and (min-width: 768px)', () => {
 - Mobile: shorter or unpinned version; reduced motion: static stacked layout with posters.
 - Pinning in a flex or grid parent: pin a wrapper, set `pinSpacing` consciously.
 
+## Viewport fit & zero sticky overlap
+- **Never** make a heading or tab bar `position: sticky` inside the same column directly above scrolling story cards: scrolling cards will leak through any gap beneath the navbar and clip awkwardly under the sticky header.
+- On desktop (`≥ 1024 px`), pin a single full-viewport stage wrapper sized to `height: calc(100svh - var(--nav-h))` with `start: 'top <nav-h>'` and `overflow-hidden`. Cross-fade active chapter text inside a dedicated fixed slot rather than sliding cards past a sticky heading.
+- Toggle `aria-hidden="true"` and `inert` on inactive pinned chapters so `click-audit` and screen readers only see active slide copy; on `< 1024 px`, `no-js`, and `prefers-reduced-motion: reduce`, render a clean non-sticky document flow with all chapters visible.
+- Verify mid-scroll states (`25% / 50% / 75%`) and compact laptop height (`1280×680`) in `click-audit.mjs` so pinned and sticky regions never collide.
+
 ## Video scrub
 Simple and small, good for 3–8 s clips.
 ```bash

@@ -75,6 +75,8 @@ test('glTF: статистика модели и размеры текстур',
   assert.deepEqual(big.filter((check) => check.level === 'error').map((check) => check.id).sort(), ['size', 'triangles']);
   assert.equal(big.find((check) => check.id === 'draw calls').level, 'warn');
   assert.ok(optimizeArgs('in.glb', 'out.glb', { keepParts: true }).includes('--join-named'));
+  const noSimp = optimizeArgs('in.glb', 'out.glb', { noSimplify: true });
+  assert.equal(noSimp[noSimp.indexOf('--simplify') + 1], 'false');
 });
 
 test('tar: ustar, pax и длинные имена', () => {
@@ -312,13 +314,30 @@ test('lighthouse: сводка LHR и бюджеты профиля', () => {
 });
 
 test('click-audit: сводка проблем по видам', () => {
-  const pages = [{ url: 'http://x/', controls: 3, issues: [{ id: 'target-size', where: '375px', text: 'button 16×16' }, { id: 'cursor', where: '1440px', text: 'div' }] }];
+  const pages = [
+    {
+      url: 'http://x/',
+      controls: 3,
+      shots: ['.logs/click-audit/x-1440.png', '.logs/click-audit/x-1280x680-scroll-50.png', '.logs/click-audit/x-canvas-0.png'],
+      issues: [
+        { id: 'target-size', where: '375', text: 'button 16×16' },
+        { id: 'sticky-overlap', where: '1280x680 @50%', text: 'sticky covers "Глава"' },
+        { id: 'webgl-no-aa', where: '1440', text: 'canvas[0] requested antialias: false' },
+        { id: 'cursor', where: '1440px', text: 'div' },
+      ],
+    },
+  ];
   const { text, errors, warnings } = summarize(pages);
   assert.match(text, /✗ target-size — /);
-  assert.match(text, /\[375px\] button 16×16/);
-  assert.deepEqual([errors, warnings], [1, 1]);
+  assert.match(text, /✗ sticky-overlap — /);
+  assert.match(text, /✗ webgl-no-aa — /);
+  assert.match(text, /\[375\] button 16×16/);
+  assert.match(text, /x-canvas-0\.png.*-scroll-\*\.png/);
+  assert.deepEqual([errors, warnings], [3, 1]);
   assert.equal(ISSUES['target-size'].severity, 'error');
-  assert.deepEqual(summarizeClick({ pages }), { errors: 1, warnings: 1, kinds: { 'target-size': 1, cursor: 1 } });
+  assert.equal(ISSUES['sticky-overlap'].severity, 'error');
+  assert.equal(ISSUES['webgl-no-aa'].severity, 'error');
+  assert.deepEqual(summarizeClick({ pages }), { errors: 3, warnings: 1, kinds: { 'target-size': 1, 'sticky-overlap': 1, 'webgl-no-aa': 1, cursor: 1 } });
 });
 
 test('pilot: бриф, изоляция claude, разбор stream-json, отчёт', () => {

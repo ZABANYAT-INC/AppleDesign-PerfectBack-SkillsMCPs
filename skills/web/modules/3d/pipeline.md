@@ -15,6 +15,7 @@ node <kit>/scripts/optimize-3d.mjs public/models --check                        
 ```
 `<kit>` is the agent-kit root (full paths are in the route hint and the session's `Kit scripts:` line). The script runs pinned `@gltf-transform/cli optimize` (dedup, prune, weld, simplify, instance, Meshopt, WebP textures resized to 2048) and prints before/after: bytes, triangles, draw calls, textures with sizes, estimated VRAM and the loaders the file needs. It fails on a budget miss; logs go to `.logs/optimize-3d/`, never `public/`.
 - `--configurator`: 3 MB budget. `--keep-parts`: keeps named meshes and the node tree (no join, flatten or palette) so materials and parts stay addressable.
+- `--no-simplify`: skips mesh simplification (`--simplify false`) for already compact (`≤ 25k` tris) or curved hero objects where simplification facets silhouettes, rims, antennas, or embossed logos while still applying Meshopt + WebP compression.
 - `--compress draco` when the loader setup already uses Draco; `--textures ktx2` for many or large textures (needs KTX-Software, `toktx`, on PATH); `--texture-size 1024` for mobile-only scenes.
 - R3F: `--jsx src/widgets/hero-model/Model.tsx` runs pinned `gltfjsx` on the optimized file and fixes the component (typed, no `three-stdlib` import, Biome-formatted).
 - Always compare the result with the original visually before shipping: simplify can eat thin parts and logos.

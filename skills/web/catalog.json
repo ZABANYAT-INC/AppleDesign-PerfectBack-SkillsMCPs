@@ -33,7 +33,7 @@
     },
     "design/direction": {
       "title": "бриф → 2–3 направления → референсы → токен-план",
-      "tokens": 787,
+      "tokens": 1038,
       "note": "Directions journal: {kit}/.logs/directions.jsonl (create it if missing)."
     },
     "design/tokens": {
@@ -42,7 +42,7 @@
     },
     "design/critique": {
       "title": "признаки слопа и цикл критики по скриншотам",
-      "tokens": 730,
+      "tokens": 998,
       "skills": [
         "web-design-guidelines"
       ]
@@ -72,7 +72,7 @@
     },
     "motion/scroll-story": {
       "title": "L3: ScrollTrigger, закрепление, скраб видео и кадров",
-      "tokens": 912,
+      "tokens": 1151,
       "skills": [
         "gsap-scrolltrigger",
         "gsap-react"
@@ -80,11 +80,11 @@
     },
     "3d/pipeline": {
       "title": "сжатие моделей, бюджеты, постеры",
-      "tokens": 858
+      "tokens": 920
     },
     "3d/runtime": {
       "title": "three.js и R3F: рендер по требованию, LOD, фоллбеки",
-      "tokens": 926
+      "tokens": 1108
     },
     "ux/core": {
       "title": "состояния, обратная связь, доступность, INP",
@@ -131,7 +131,7 @@
     "screenshots": {
       "script": "click-audit.mjs",
       "args": "--shots",
-      "text": "screenshots at 375/768/1440 px reviewed"
+      "text": "screenshots at 375/768/1024/1280x680/1440 px + mid-scroll + live canvas reviewed"
     },
     "slop-lint": {
       "script": "slop-lint.mjs",
