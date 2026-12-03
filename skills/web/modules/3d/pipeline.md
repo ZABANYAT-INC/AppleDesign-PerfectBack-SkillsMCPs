@@ -26,12 +26,12 @@ node <kit>/scripts/optimize-3d.mjs public/models --check                        
 - Product viewer with AR and no custom scene: `<model-viewer>` with a `.glb` plus `.usdz` for iOS Quick Look.
 
 ## Posters and fallbacks
-- Render a poster of the first frame at the same camera: from Blender, or a Playwright screenshot of the scene (`canvas.toDataURL` after the first render), exported as AVIF/WebP in two widths.
-- The poster is shown until the scene is ready and stays as the fallback for reduced motion, no WebGL, `navigator.connection.saveData`, and low-end devices (`navigator.hardwareConcurrency <= 4` plus small screen).
+- Extract posters directly from the live WebGL framebuffer via `canvas.toDataURL('image/png')` (`alpha: true`, `preserveDrawingBuffer: true`) after two `requestAnimationFrame` ticks and verify corner pixel `alpha(0,0) === 0` — never capture a DOM element screenshot over dark page backgrounds (which bakes opaque black boxes onto light-surface cards).
+- Export in two widths with `-m 6 -sharp_yuv -alpha_q 98` (keep mobile poster lean `≤ 22 KB` for fast LCP). The poster is shown until the scene is ready and stays as the fallback for reduced motion, no WebGL, `navigator.connection.saveData`, and low-end devices (`navigator.hardwareConcurrency <= 4` plus small screen).
 - Keep the poster and the first rendered frame pixel-aligned so the swap is invisible.
 
 ## Multi-angle studio plates
-- On `product-showcase` pages backed by a `.glb` model, render 3–5 matching WebP studio plates (`lazy`, ~35–70 KB each) from the exact same Three.js lighting rig (e.g. stereo duo, macro speaker/grille texture, silhouette profile, top controls) so visual product storytelling continues cleanly down the entire page without extra WebGL contexts.
+- On `product-showcase` pages backed by a `.glb` model, capture 3–5 alpha-transparent WebP studio plates directly from the exact same Three.js lighting rig via `canvas.toDataURL('image/png')` at `deviceScaleFactor: 2` (`2400×1440` for hero/edition plates, `1920×1280` for macro plates; `cwebp -q 92 -m 6 -sharp_yuv -alpha_q 98`), paired with compact `-sm.webp` (`1024w` / `960w`) variants and matching `srcset` width descriptors (`2400w`, `1920w`) so Retina displays stay razor-sharp with zero opaque square boxes.
 
 ## Lighting and look
 - Bake lighting and ambient occlusion into textures where possible; real-time shadows only for one key light.

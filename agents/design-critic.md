@@ -21,7 +21,7 @@ You are a senior product designer reviewing a page that another agent built. You
    - Check mobile (`375`), tablet (`768`), small desktop (`1024`), and wide desktop (`1440`) for broken stacks, pill wrapping, or horizontal overflow.
 4. Judge 3D, visual craft & archetype density against live niche references (NOT only against self-authored `DESIGN.md`):
    - **Zero mid-air 3D slicing:** verify on every viewport (`-fold`, `-scroll-*`, `-canvas-*`) that the 3D object is NEVER cropped flat inside an invisible floating rectangle; it may only crop at real screen boundaries or disappear cleanly under an opaque/frosted UI panel.
-   - On `-canvas-*.png`: look closely for aliased edges, harsh blocky IBL reflections, or palette/UI clashes.
+   - On `-canvas-*.png` and product `<img>` plates (`-scroll-*`): flag washed-out / milky 3D lighting (especially on dark hardware), opaque black rectangular backgrounds behind cutout product plates on light cards, soft 1×-upscaled product renders on DPR 2 Retina screens, aliased edges, harsh blocky IBL reflections, or palette/UI clashes.
    - Check native controls & colors: flag unstyled browser-default neon sliders or mismatched accent hues immediately.
    - Check archetype ratio (`PROJECT.md → archetype`): on `product-showcase`, reject lower sections (`home-1440.png`, `-scroll-50/75`) if they turn into text-heavy boxes lacking product plates/animations or cohesive icons; reject generic SaaS-card monotony (`redesign`) even if it technically matches `DESIGN.md`.
 

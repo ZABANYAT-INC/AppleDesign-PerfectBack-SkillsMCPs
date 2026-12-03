@@ -1,6 +1,6 @@
 {
   "name": "agent-kit",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Личный набор скилов и MCP-серверов для ИИ-приложений и CLI.",
   "skillsDir": "skills",
   "agentsDir": "agents",

@@ -399,6 +399,7 @@ async function shoot(browser, url, base, outDir, issues, storageState, maxHeight
     }
     const { page } = await loadPage(context, url, vp.label === '1440' ? issues : null, vp.label);
 
+    const capturedCanvases = new Set();
     if (vp.checkCanvas) {
       // Дать 3D-сцене в hero (или ленивой при наведении) инициализироваться и проверить antialias.
       await page.mouse.move(Math.round(vp.width * 0.5), Math.round(vp.height * 0.45)).catch(() => {});
@@ -409,6 +410,7 @@ async function shoot(browser, url, base, outDir, issues, storageState, maxHeight
           issues.push({ id: 'webgl-no-aa', where: vp.label, text: `canvas[${info.i}] (${info.type}) requested antialias: false` });
         }
         if (info.visible) {
+          capturedCanvases.add(info.i);
           const crop = path.join(outDir, `${base}-canvas-${info.i}.png`);
           await page.locator('canvas').nth(info.i).screenshot({ path: crop }).catch(() => {});
           if (fs.existsSync(crop)) shots.push(crop);
@@ -439,11 +441,13 @@ async function shoot(browser, url, base, outDir, issues, storageState, maxHeight
         if (vp.checkCanvas) {
           const midCanvases = await page.evaluate(inspectWebglCanvases);
           for (const info of midCanvases) {
-            const crop = path.join(outDir, `${base}-canvas-${info.i}.png`);
-            if (!fs.existsSync(crop) && !info.requestedAntialias && !info.postAA) {
+            if (capturedCanvases.has(info.i)) continue;
+            if (!info.requestedAntialias && !info.postAA) {
               issues.push({ id: 'webgl-no-aa', where: `${vp.label} @${Math.round(pct * 100)}%`, text: `canvas[${info.i}] (${info.type}) requested antialias: false` });
             }
-            if (!fs.existsSync(crop) && info.visible) {
+            if (info.visible) {
+              capturedCanvases.add(info.i);
+              const crop = path.join(outDir, `${base}-canvas-${info.i}.png`);
               await page.locator('canvas').nth(info.i).screenshot({ path: crop }).catch(() => {});
               if (fs.existsSync(crop)) shots.push(crop);
             }

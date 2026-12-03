@@ -72,7 +72,7 @@
     },
     "motion/scroll-story": {
       "title": "L3: ScrollTrigger, закрепление, скраб видео и кадров",
-      "tokens": 1248,
+      "tokens": 1670,
       "skills": [
         "gsap-scrolltrigger",
         "gsap-react"
@@ -80,11 +80,11 @@
     },
     "3d/pipeline": {
       "title": "сжатие моделей, бюджеты, постеры",
-      "tokens": 1014
+      "tokens": 1123
     },
     "3d/runtime": {
       "title": "three.js и R3F: рендер по требованию, LOD, фоллбеки",
-      "tokens": 1255
+      "tokens": 1447
     },
     "ux/core": {
       "title": "состояния, обратная связь, доступность, INP",

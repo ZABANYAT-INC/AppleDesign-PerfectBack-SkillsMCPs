@@ -14,9 +14,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.08).texture;
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
@@ -43,7 +44,8 @@ const invalidate = () => { needsRender = true; };
 - Render on demand: call `invalidate()` from scroll progress, pointer input or animation updates; idle scenes cost nothing.
 - Pause the loop off-screen (`IntersectionObserver` → `renderer.setAnimationLoop(null)`) and on `visibilitychange`.
 - Resize with a `ResizeObserver` on the canvas container; update `camera.aspect` and `renderer.setSize(w, h, false)`.
-- Keep `antialias: true` by default and soften `RoomEnvironment` blur (`0.08`, `envMapIntensity: 0.85`) to avoid blocky reflections on glossy dark hardware. If using custom post-processing (`EffectComposer`), configure multisampled targets (`samples: 4`) or `SMAAPass` and mark the canvas `data-aa="post"`.
+- Keep `antialias: true` by default. Use `THREE.NeutralToneMapping` (`outputColorSpace = THREE.SRGBColorSpace`) rather than `ACESFilmicToneMapping` on colored/dark product hardware so materials keep vivid chroma and deep blacks without milky highlights; pair dark `product-showcase` stages with a dark studio enclosure (`#020203`) lit by 4–5 narrow HDR LED strip panels through `PMREMGenerator.fromScene(studio, 0.02)` (no `AmbientLight`), and keep `RoomEnvironment` blur (`0.08`, `envMapIntensity: 0.85`) for light scenes. If using custom post-processing (`EffectComposer`), configure multisampled targets (`samples: 4`) or `SMAAPass` and mark the canvas `data-aa="post"`.
+- Pre-warm glTF `KHR_materials_variants` lazily during idle (right after first paint) so scroll-driven variant swaps never drop a frame; in scroll-pinned sections, hide the fallback poster immediately (`hidden`, not a timed crossfade) inside `onReady` so a rotated scrolled frame never ghosts over the static frame-0 poster.
 - Drive scroll-linked motion from GSAP ScrollTrigger progress (see `motion/scroll-story`), not from scroll events.
 - Dispose on teardown: geometries, materials, textures, render targets, `renderer.dispose()`; remove listeners.
 

@@ -31,6 +31,12 @@ mm.add('(prefers-reduced-motion: no-preference) and (min-width: 768px)', () => {
 - Toggle `aria-hidden="true"` and `inert` on inactive pinned chapters so `click-audit` and screen readers only see active slide copy; keep all slides unhidden in SSR HTML so `< 1024 px`, `no-js`, and `prefers-reduced-motion: reduce` render cleanly in document flow.
 - Verify mid-scroll states (`25% / 50% / 75%`) and compact laptop height (`1280×680`) in `click-audit.mjs` so pinned and sticky regions never collide.
 
+## Scrub hygiene, hash reload & Safari 3D
+- **Zero CSS transitions on ScrollTrigger targets:** never put Tailwind `transition-transform` on a progress bar or element updated by `ScrollTrigger` — wheel ticks restart the CSS transition continuously and make fills shudder in Safari. Attach a `{ paused: true }` GSAP tween via `animation` on `ScrollTrigger.create({ scrub, ...(tween ? { animation: tween } : {}) })` with `will-change-transform` and `force3D: true` (`tween?.kill()` on `matchMedia` revert).
+- **Contrasting multi-pin pacing:** differentiate adjacent pinned acts (e.g. centered chromatic variant runway vs asymmetric split anatomy), assign decreasing `refreshPriority` (`2`, `1`) top-to-bottom, and call `ScrollTrigger.sort(); ScrollTrigger.refresh();`.
+- **Prevent reload stranding on `#hash` links:** clicking `/#story` or `/#editions` jumps *before* GSAP inserts `.pin-spacer` heights, stranding reloads mid-way inside an earlier pin (and compact Safari bars hide `#hash`). Add a tiny synchronous `<head>` script that on `reload` (`navigation.type === 'reload'`) clears stale `#hash` via `history.replaceState`, sets `history.scrollRestoration = 'manual'`, and calls `window.scrollTo(0, 0)`; pair with `ScrollTrigger.clearScrollMemory('manual')` on non-hash loads, and re-align direct (non-reload) `/#section` jumps inside `requestAnimationFrame` after all pins finish refreshing.
+- **Safari CSS 3D behind WebGL:** when nesting CSS `perspective` + `transform-style: preserve-3d` layers (e.g. concave curved backdrop text) behind a canvas, keep `overflow: hidden` and `opacity` strictly on the outermost wrapper above `perspective` so WebKit never flattens the 3D space.
+
 ## Video scrub
 Simple and small, good for 3–8 s clips.
 ```bash
