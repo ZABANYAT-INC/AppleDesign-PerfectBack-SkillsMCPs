@@ -609,3 +609,106 @@ test('установщик antigravity: user и project плагин, повто
   assert.match(blocked.stderr, /чужой плагин/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(foreignHome, '.gemini/config/plugins/agent-kit/plugin.json'), 'utf8')).name, 'foreign');
 });
+
+const installCodex = (args, home) =>
+  spawnSync(process.execPath, [path.join(KIT_ROOT, 'scripts', 'install.mjs'), 'codex', ...args], {
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+    encoding: 'utf8',
+  });
+
+test('установщик codex: user и project, сохранение чужого TOML, повтор без изменений, удаление', () => {
+  const home = tmp('codex-home');
+  write(
+    home,
+    '.codex/config.toml',
+    'model = "gpt-5"\n\n[mcp_servers.custom]\ncommand = "echo"\nargs = ["hi"]\n\n[mcp_servers.context7]\ncommand = "my-context7"\n',
+  );
+
+  const first = installCodex(['--scope', 'user'], home);
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.match(first.stdout, /пропускаю MCP context7/);
+
+  const toml = fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8');
+  assert.match(toml, /model = "gpt-5"/);
+  assert.match(toml, /\[mcp_servers\.custom\]/);
+  assert.match(toml, /command = "my-context7"/);
+  assert.match(toml, /\[features\]\ncodex_hooks = true/);
+  assert.match(toml, /\[mcp_servers\.agent-kit\]/);
+  assert.match(toml, /\[mcp_servers\.chrome-devtools\]/);
+
+  const agentToml = fs.readFileSync(path.join(home, '.codex', 'agents', 'design-critic.toml'), 'utf8');
+  assert.match(agentToml, /sandbox_mode = "read-only"/);
+  assert.ok(!agentToml.includes('{kit}'));
+
+  const hooksJson = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
+  assert.ok(hooksJson.hooks.UserPromptSubmit && hooksJson.hooks.Stop);
+  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'web', 'SKILL.md')));
+  assert.ok(fs.readdirSync(path.join(home, '.codex', 'backups')).length >= 1);
+
+  const second = installCodex(['--scope', 'user'], home);
+  assert.equal(second.status, 0, second.stdout + second.stderr);
+  assert.match(second.stdout, /изменений нет/);
+
+  const removed = installCodex(['--scope', 'user', '--uninstall'], home);
+  assert.equal(removed.status, 0, removed.stdout + removed.stderr);
+  const tomlAfter = fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8');
+  assert.doesNotMatch(tomlAfter, /\[mcp_servers\.agent-kit\]/);
+  assert.match(tomlAfter, /\[mcp_servers\.custom\]/);
+  assert.match(tomlAfter, /command = "my-context7"/);
+  assert.equal(fs.existsSync(path.join(home, '.codex', 'agents', 'design-critic.toml')), false);
+  assert.equal(fs.existsSync(path.join(home, '.agents', 'skills', 'web')), false);
+
+  const project = tmp('codex-proj');
+  const projRes = installCodex(['--project', project], home);
+  assert.equal(projRes.status, 0, projRes.stdout + projRes.stderr);
+  assert.ok(fs.existsSync(path.join(project, '.codex', 'config.toml')));
+  assert.ok(fs.existsSync(path.join(project, '.codex', 'hooks.json')));
+  assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'web', 'SKILL.md')));
+});
+
+const installOpencode = (args, home) =>
+  spawnSync(process.execPath, [path.join(KIT_ROOT, 'scripts', 'install.mjs'), 'opencode', ...args], {
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+    encoding: 'utf8',
+  });
+
+test('установщик opencode: user и project, JSONC, защита чужого MCP/плагина, повтор и удаление', () => {
+  const home = tmp('oc-home');
+  write(
+    home,
+    '.config/opencode/opencode.jsonc',
+    '{\n  // user comment\n  "theme": "dark",\n  "mcp": {\n    "context7": { "type": "local", "command": ["my-c7"], },\n  },\n}\n',
+  );
+
+  const first = installOpencode(['--scope', 'user'], home);
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.match(first.stdout, /пропускаю MCP context7/);
+
+  const cfg = JSON.parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8'));
+  assert.equal(cfg.theme, 'dark');
+  assert.deepEqual(cfg.mcp.context7.command, ['my-c7']);
+  assert.equal(cfg.mcp['agent-kit'].type, 'local');
+  assert.equal(cfg.mcp['agent-kit'].environment.AGENT_KIT, 'managed');
+  assert.ok(fs.existsSync(path.join(home, '.config', 'opencode', 'plugins', 'agent-kit.js')));
+  assert.ok(fs.existsSync(path.join(home, '.config', 'opencode', 'skills', 'web', 'SKILL.md')));
+  const agentMd = fs.readFileSync(path.join(home, '.config', 'opencode', 'agents', 'design-critic.md'), 'utf8');
+  assert.match(agentMd, /^mode: subagent$/m);
+  assert.match(agentMd, /^  edit: deny$/m);
+
+  const second = installOpencode(['--scope', 'user'], home);
+  assert.equal(second.status, 0, second.stdout + second.stderr);
+  assert.match(second.stdout, /изменений нет/);
+
+  const removed = installOpencode(['--scope', 'user', '--uninstall'], home);
+  assert.equal(removed.status, 0, removed.stdout + removed.stderr);
+  const cfgAfter = JSON.parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), 'utf8'));
+  assert.equal(cfgAfter.mcp['agent-kit'], undefined);
+  assert.deepEqual(cfgAfter.mcp.context7.command, ['my-c7']);
+  assert.equal(fs.existsSync(path.join(home, '.config', 'opencode', 'plugins', 'agent-kit.js')), false);
+
+  const project = tmp('oc-proj');
+  const projRes = installOpencode(['--project', project], home);
+  assert.equal(projRes.status, 0, projRes.stdout + projRes.stderr);
+  assert.ok(fs.existsSync(path.join(project, 'opencode.json')));
+  assert.ok(fs.existsSync(path.join(project, '.opencode', 'plugins', 'agent-kit.js')));
+});

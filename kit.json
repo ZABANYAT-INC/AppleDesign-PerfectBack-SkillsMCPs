@@ -1,6 +1,6 @@
 {
   "name": "agent-kit",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Личный набор скилов и MCP-серверов для ИИ-приложений и CLI.",
   "skillsDir": "skills",
   "agentsDir": "agents",
@@ -90,23 +90,41 @@
       ]
     },
     "codex": {
-      "status": "planned",
+      "status": "pilot",
       "skills": [
         "~/.agents/skills",
         ".agents/skills"
       ],
+      "agents": [
+        "~/.codex/agents",
+        ".codex/agents"
+      ],
       "mcp": [
-        "~/.codex/config.toml"
+        "~/.codex/config.toml",
+        ".codex/config.toml"
+      ],
+      "hooks": [
+        "~/.codex/hooks.json",
+        ".codex/hooks.json"
       ]
     },
     "opencode": {
-      "status": "planned",
+      "status": "pilot",
       "skills": [
         "~/.config/opencode/skills",
         ".opencode/skills"
       ],
+      "agents": [
+        "~/.config/opencode/agents",
+        ".opencode/agents"
+      ],
       "mcp": [
-        "~/.config/opencode/opencode.json"
+        "~/.config/opencode/opencode.json",
+        "opencode.json"
+      ],
+      "plugins": [
+        "~/.config/opencode/plugins/agent-kit.js",
+        ".opencode/plugins/agent-kit.js"
       ]
     },
     "antigravity": {

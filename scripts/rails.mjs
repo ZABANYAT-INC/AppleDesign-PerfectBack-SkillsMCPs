@@ -118,37 +118,96 @@ export function biomeIssues(output, root) {
   return lines.slice(0, 20).join('\n') + (lines.length > 20 ? `\n… +${lines.length - 20}` : '');
 }
 
+function extractEditedFiles(input) {
+  const args = input?.tool_input && typeof input.tool_input === 'object' ? input.tool_input : (input?.toolCall?.args ?? {});
+  const raw = [];
+  for (const key of ['file_path', 'filePath', 'Path', 'TargetFile', 'path', 'filename']) {
+    if (typeof args[key] === 'string' && args[key].trim()) raw.push(args[key].trim());
+  }
+  if (Array.isArray(args.files)) {
+    for (const item of args.files) {
+      if (typeof item === 'string' && item.trim()) raw.push(item.trim());
+      else if (item && typeof item === 'object') {
+        const p = item.file_path ?? item.filePath ?? item.path ?? item.Path;
+        if (typeof p === 'string' && p.trim()) raw.push(p.trim());
+      }
+    }
+  }
+  const patches = [
+    typeof input?.tool_input === 'string' ? input.tool_input : null,
+    typeof args.patch === 'string' ? args.patch : null,
+    typeof args.patchText === 'string' ? args.patchText : null,
+    typeof args.input === 'string' ? args.input : null,
+    typeof args.diff === 'string' ? args.diff : null,
+  ];
+  for (const text of patches) {
+    if (!text || !text.includes('*** ')) continue;
+    for (const match of text.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+)$/gm)) {
+      const candidate = match[1].trim().replace(/^["']|["']$/g, '');
+      if (candidate) raw.push(candidate);
+    }
+  }
+  const seen = new Set();
+  const files = [];
+  for (const item of raw) {
+    const file = !path.isAbsolute(item) && input?.cwd ? path.resolve(input.cwd, item) : item;
+    if (!path.isAbsolute(file) || seen.has(file) || SKIP_DIRS.test(file)) continue;
+    seen.add(file);
+    try {
+      if (fs.statSync(file).isFile()) files.push(file);
+    } catch {
+      // удалённый или несуществующий файл
+    }
+  }
+  return files;
+}
+
 export function postEdit(input, { agy = false } = {}) {
   const isAgy = isAgyInput(input, agy);
   const failOut = isAgy ? {} : null;
   if (isAgy && input?.error) return {};
-  const args = input?.tool_input ?? input?.toolCall?.args ?? {};
-  let file = args.file_path ?? args.Path ?? args.TargetFile ?? args.path;
-  if (typeof file === 'string' && !path.isAbsolute(file) && input?.cwd) file = path.resolve(input.cwd, file);
-  if (typeof file !== 'string' || !path.isAbsolute(file) || !fs.existsSync(file) || SKIP_DIRS.test(file)) return failOut;
-  const root = railsRoot(path.dirname(file));
-  if (!root) return failOut;
-  // Помечаем проект «грязным» — Stop прогонит check-all.
-  const sessionId = sessionOf(input);
-  const state = readState(sessionId);
-  state.roots[root] = { ...(state.roots[root] ?? {}), dirty: true };
-  writeState(sessionId, state);
+  const files = extractEditedFiles(input);
+  if (!files.length) return failOut;
 
-  const biome = binPath(root, 'biome');
-  if (!biome || !BIOME_EXT.has(path.extname(file).toLowerCase())) return failOut;
-  // Biome ждёт путь внутри корня без символических ссылок (/tmp → /private/tmp на macOS), иначе падает.
-  const realRoot = fs.realpathSync(root);
-  const relFile = path.relative(realRoot, fs.realpathSync(file));
-  if (relFile.startsWith('..')) return failOut;
-  const result = run(biome, ['check', '--write', '--no-errors-on-unmatched', '--files-ignore-unknown=true', '--reporter=github', relFile], { cwd: realRoot, timeout: 20000 });
-  if (result.code === 0 || result.timedOut || result.error) return failOut;
-  const output = `${result.stdout}\n${result.stderr}`.trim();
-  // Сбой самого Biome — не повод останавливать модель.
-  if (/Biome encountered an unexpected error/.test(output)) return failOut;
-  const reason = `[agent-kit rails] Biome could not auto-fix ${relFile} — fix these, do not disable the rule:\n${biomeIssues(output, realRoot) || excerpt(output, 25)}`;
-  if (!isAgy) return { decision: 'block', reason };
-  const pending = Array.isArray(state.pendingBiome) ? state.pendingBiome.filter((item) => item.file !== relFile) : [];
-  pending.push({ file: relFile, reason });
+  const sessionId = sessionOf(input);
+  let state = null;
+  const issues = [];
+
+  for (const file of files) {
+    const root = railsRoot(path.dirname(file));
+    if (!root) continue;
+    state ??= readState(sessionId);
+    state.roots[root] = { ...(state.roots[root] ?? {}), dirty: true };
+
+    const biome = binPath(root, 'biome');
+    if (!biome || !BIOME_EXT.has(path.extname(file).toLowerCase())) continue;
+    // Biome ждёт путь внутри корня без символических ссылок (/tmp → /private/tmp на macOS), иначе падает.
+    const realRoot = fs.realpathSync(root);
+    const relFile = path.relative(realRoot, fs.realpathSync(file));
+    if (relFile.startsWith('..')) continue;
+    const result = run(biome, ['check', '--write', '--no-errors-on-unmatched', '--files-ignore-unknown=true', '--reporter=github', relFile], { cwd: realRoot, timeout: 20000 });
+    if (result.code === 0 || result.timedOut || result.error) continue;
+    const output = `${result.stdout}\n${result.stderr}`.trim();
+    // Сбой самого Biome — не повод останавливать модель.
+    if (/Biome encountered an unexpected error/.test(output)) continue;
+    const reason = `[agent-kit rails] Biome could not auto-fix ${relFile} — fix these, do not disable the rule:\n${biomeIssues(output, realRoot) || excerpt(output, 25)}`;
+    issues.push({ file: relFile, reason });
+  }
+
+  if (!state) return failOut;
+  if (!issues.length) {
+    writeState(sessionId, state);
+    return failOut;
+  }
+  if (!isAgy) {
+    writeState(sessionId, state);
+    return { decision: 'block', reason: issues.map((item) => item.reason).join('\n\n') };
+  }
+  let pending = Array.isArray(state.pendingBiome) ? state.pendingBiome : [];
+  for (const item of issues) {
+    pending = pending.filter((existing) => existing.file !== item.file);
+    pending.push(item);
+  }
   state.pendingBiome = pending.slice(-5);
   writeState(sessionId, state);
   return {};

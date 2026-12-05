@@ -2,6 +2,12 @@
 .claude/agents/
 .claude/settings.local.json
 .mcp.json
+.agents/skills/
+.agents/plugins/
+.codex/
+.opencode/
+opencode.json
+opencode.jsonc
 node_modules/
 .DS_Store
 .logs/

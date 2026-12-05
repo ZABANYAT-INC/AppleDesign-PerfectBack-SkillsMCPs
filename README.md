@@ -2,7 +2,24 @@
 
 Личный набор скилов, субагентов, MCP-серверов и хуков: один репозиторий → установка в Claude Code, Codex, OpenCode, Antigravity, Claude Desktop и ChatGPT на macOS и Windows.
 
-Версия 0.4.0 — поддержка **Claude Code** и **Antigravity** (плагин со скилами, субагентами, хуками и MCP): кит для сайтов от нуля до продакшна. Оркестратор `web`, маршрутизатор на хуках, модули по этапам (architecture, design, motion, 3d, ux, backend, audit, ship), рельсы проекта (Biome после каждой правки, проверки перед концом хода), скрипты проверок, read-only субагенты-ревьюеры, внешние скилы на закреплённых коммитах и пилот «кит против базового Claude Code».
+Версия 0.7.0 — поддержка **Claude Code**, **Codex**, **OpenCode** и **Antigravity**: кит для сайтов от нуля до продакшна. Оркестратор `web`, маршрутизатор на хуках/плагинах, модули по этапам (architecture, design, motion, 3d, ux, backend, audit, ship), рельсы проекта (Biome после каждой правки, проверки перед концом хода), скрипты проверок, read-only субагенты-ревьюеры, внешние скилы на закреплённых коммитах и пилот «кит против базового Claude Code».
+
+## Быстрая установка промптом (для любого агента)
+
+Откройте свой CLI/IDE (Claude Code, Codex, OpenCode или Antigravity) и вставьте этот промпт — агент сам скачает репозиторий, проверит окружение и безопасно установит набор (свои конфиги и чужие скилы/MCP не затираются, делаются бэкапы):
+
+```text
+Установи себе agent-kit из https://github.com/ZABANYAT-INC/AppleDesign-PerfectBack-SkillsMCPs.git:
+1. Склонируй репозиторий в ~/Projects/agent-kit (если папка уже есть — сделай git pull).
+2. Выполни в ~/Projects/agent-kit:
+   node scripts/vendor.mjs
+   node scripts/test-scripts.mjs && node scripts/test-route.mjs && node scripts/test-mcp.mjs
+3. Определи, в какой среде ты запущен (claude-code, codex, opencode или antigravity), и запусти:
+   node scripts/install.mjs <цель> --scope user --dry-run
+   Если план без ошибок — запусти без --dry-run:
+   node scripts/install.mjs <цель> --scope user
+4. Покажи краткий итог: что установлено и какая следующая команда нужна для перезапуска/проверки.
+```
 
 ## Что нужно
 
@@ -49,6 +66,28 @@ node scripts/install.mjs antigravity --scope user
 ```
 
 Ставит единый плагин в `~/.gemini/config/plugins/agent-kit` (или `<проект>/.agents/plugins/agent-kit` при `--scope project`): `plugin.json`, `mcp_config.json` (`agent-kit`, `chrome-devtools`, `context7`), `hooks.json` (`SessionStart`, `PreInvocation`, `PostToolUse`, `PostInvocation`, `Stop`), свои скилы (`web`, `kit-status`) и сконвертированных read-only субагентов. Внешние скилы остаются в `vendor/skills/` и подключаются по явному пути из подсказки маршрутизатора, не занимая стартовый бюджет скилов.
+
+## Установка (Codex)
+
+```bash
+cd ~/Projects/agent-kit
+node scripts/vendor.mjs
+node scripts/install.mjs codex --scope user --dry-run
+node scripts/install.mjs codex --scope user
+```
+
+Ставит скилы в `~/.agents/skills` (или `.agents/skills`), read-only субагентов в `~/.codex/agents/*.toml`, MCP-серверы и `features.codex_hooks = true` в `~/.codex/config.toml` (не затрагивая чужие секции и с бэкапом) и хуки в `~/.codex/hooks.json`.
+
+## Установка (OpenCode)
+
+```bash
+cd ~/Projects/agent-kit
+node scripts/vendor.mjs
+node scripts/install.mjs opencode --scope user --dry-run
+node scripts/install.mjs opencode --scope user
+```
+
+Ставит скилы в `~/.config/opencode/skills` (или `.opencode/skills`), read-only субагентов в `~/.config/opencode/agents/*.md`, плагин маршрутизации и рельс в `~/.config/opencode/plugins/agent-kit.js` и MCP-серверы в `~/.config/opencode/opencode.json` (поддерживает и `.jsonc`, с бэкапом и без перезаписи чужих серверов).
 
 ## Как кит решает, что применять
 
@@ -132,8 +171,8 @@ kit.json               манифест: версия, MCP-серверы, ху�
 | Цель | Скилы | MCP | Хуки | Статус |
 |---|---|---|---|---|
 | Claude Code | `~/.claude/skills`, `.claude/skills` | `claude mcp add --scope user`, `.mcp.json` | `settings.json`, `.claude/settings.local.json` | этап 1 |
-| Codex (CLI, ChatGPT desktop) | `~/.agents/skills`, `.agents/skills` | `~/.codex/config.toml` → `[mcp_servers.*]` | — | план |
-| OpenCode | `~/.config/opencode/skills` (читает и `~/.claude/skills`, `~/.agents/skills`) | `opencode.json` → `mcp` | — | план |
+| Codex (CLI, ChatGPT desktop) | `~/.agents/skills`, `.agents/skills` | `~/.codex/config.toml` → `[mcp_servers.*]` | `~/.codex/hooks.json` | пилот |
+| OpenCode | `~/.config/opencode/skills`, `.opencode/skills` | `opencode.json` → `mcp` | `plugins/agent-kit.js` | пилот |
 | Antigravity (App 2.0, IDE, CLI) | `~/.gemini/config/plugins/agent-kit/skills`, `.agents/plugins/agent-kit/skills` | `plugins/agent-kit/mcp_config.json` | `plugins/agent-kit/hooks.json` | пилот |
 | Claude Desktop / claude.ai | ZIP: Customize → Skills | `claude_desktop_config.json` | — | план |
 | ChatGPT | Plugins → Skills (Business/Enterprise/Edu) | приложения / плагины | — | план |

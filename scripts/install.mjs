@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Установщик agent-kit.
-//   node scripts/install.mjs <claude-code|antigravity> [--scope project|user] [--project <папка>] [--copy] [--uninstall] [--dry-run] [--claude-bin <путь>]
+//   node scripts/install.mjs <claude-code|codex|opencode|antigravity> [--scope project|user] [--project <папка>] [--copy] [--uninstall] [--dry-run] [--claude-bin <путь>]
 // Ставит скилы (свои и внешние из vendor/, ссылки или копии), субагентов, MCP-серверы, хуки и skillOverrides.
 // Повторный запуск безопасен: своё обновляет, чужое не трогает, удалённое из набора убирает.
 
@@ -20,20 +20,22 @@ const MCP_MARK = ['AGENT_KIT', 'managed'];
 const IS_WINDOWS = process.platform === 'win32';
 
 const PLANNED = {
-  codex: 'скилы → ~/.agents/skills, MCP → ~/.codex/config.toml',
-  opencode: 'скилы → ~/.config/opencode/skills, MCP → ~/.config/opencode/opencode.json',
   'claude-desktop': 'скилы → ZIP в Customize → Skills, MCP → claude_desktop_config.json',
   chatgpt: 'скилы → Plugins → Skills, MCP → приложения/плагины',
 };
 
 const HELP = `Установка agent-kit.
 
-  node scripts/install.mjs <claude-code|antigravity> [параметры]
+  node scripts/install.mjs <claude-code|codex|opencode|antigravity> [параметры]
 
 Параметры:
   --scope project|user   claude-code: project (по умолчанию) → <проект>/.claude/ и .mcp.json;
                          user → ~/.claude/ и «claude mcp add --scope user» (бэкап в ~/.claude/backups)
-                         antigravity: project (по умолчанию) → <проект>/.agents/plugins/agent-kit;
+                         codex: project → <проект>/.agents/skills и .codex/;
+                         user → ~/.agents/skills и ~/.codex/ (config.toml, hooks.json, agents)
+                         opencode: project → <проект>/.opencode/ и opencode.json;
+                         user → ~/.config/opencode/ (skills, agents, plugins, opencode.json)
+                         antigravity: project → <проект>/.agents/plugins/agent-kit;
                          user → ~/.gemini/config/plugins/agent-kit
   --project <папка>      папка проекта для --scope project (по умолчанию текущая)
   --copy                 копировать скилы вместо символических ссылок (субагенты всегда копируются:
@@ -398,7 +400,7 @@ function syncAgents(dir, agents, opts) {
       if (!opts.dryRun) write(() => delete files[file]);
       continue;
     }
-    act(opts, `убрать субагента ${file.replace(/\.md$/, '')} из ${dir}`, () =>
+    act(opts, `убрать субагента ${file.replace(/\.(md|toml)$/, '')} из ${dir}`, () =>
       write(() => {
         fs.rmSync(dest, { force: true });
         delete files[file];
@@ -563,6 +565,14 @@ function planOverrides(current, names, removed, opts) {
   return { overrides, changes };
 }
 
+function backupFile(file, raw) {
+  if (raw === null) return;
+  const dir = path.join(path.dirname(file), 'backups');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${path.basename(file)}.agent-kit-${stamp}.bak`), raw, { mode: 0o600 });
+}
+
 function syncSettings(file, { hooks, overrideNames, removedOverrides }, opts, { backup = false } = {}) {
   let raw = null;
   let settings = {};
@@ -616,12 +626,7 @@ function syncSettings(file, { hooks, overrideNames, removedOverrides }, opts, { 
 
   if (!parts.length) return;
   act(opts, `${file}: ${parts.join('; ')}`, () => {
-    if (backup && raw !== null) {
-      const dir = path.join(path.dirname(file), 'backups');
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, `${path.basename(file)}.agent-kit-${stamp}.bak`), raw, { mode: 0o600 });
-    }
+    if (backup) backupFile(file, raw);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
   });
@@ -662,12 +667,17 @@ function resolveAntigravityHooks() {
   };
 }
 
-function convertAgentForAntigravity(agent) {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(agent.content);
-  const body = match ? match[2] : agent.content;
+function parseFrontmatter(content) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(content);
+  const body = match ? match[2] : content;
   const descMatch = match?.[1].match(/^description:\s*(.+)$/m);
   let description = descMatch ? descMatch[1].trim() : '';
   if (description.length >= 2 && /^(["']).*\1$/.test(description)) description = description.slice(1, -1);
+  return { frontmatter: match?.[1] || '', body: body.replace(/^\r?\n/, ''), description };
+}
+
+function convertAgentForAntigravity(agent) {
+  const { body, description } = parseFrontmatter(agent.content);
   const tools = ['read_file', 'run_command', 'manage_task'];
   const frontmatter = [
     '---',
@@ -680,7 +690,7 @@ function convertAgentForAntigravity(agent) {
     '---',
     '',
   ].join('\n');
-  return `${frontmatter}${body.replace(/^\r?\n/, '')}`;
+  return `${frontmatter}${body}`;
 }
 
 function buildAntigravityPluginJson(kit) {
@@ -769,6 +779,440 @@ function installAntigravity(loaded, opts) {
   syncAgents(path.join(pluginDir, 'agents'), agyAgents, opts);
 }
 
+// --- Codex: ~/.agents/skills + ~/.codex/{config.toml,hooks.json,agents/*.toml}
+
+const tomlStr = (value) => JSON.stringify(String(value));
+
+function tomlMultiline(value) {
+  const escaped = String(value).replace(/"""/g, '\\"\\"\\"');
+  return `"""\n${escaped.endsWith('\n') ? escaped : `${escaped}\n`}"""`;
+}
+
+function convertAgentForCodex(agent) {
+  const { body, description } = parseFrontmatter(agent.content);
+  const content = [
+    `# AGENT_KIT:managed`,
+    `name = ${tomlStr(agent.name)}`,
+    `description = ${tomlStr(description)}`,
+    `sandbox_mode = "read-only"`,
+    `developer_instructions = ${tomlMultiline(body)}`,
+    '',
+  ].join('\n');
+  return { ...agent, file: `${agent.name}.toml`, content };
+}
+
+function renderCodexServerToml(name, server) {
+  const key = /^[A-Za-z0-9_-]+$/.test(name) ? name : tomlStr(name);
+  const lines = [
+    `# AGENT_KIT:managed`,
+    `[mcp_servers.${key}]`,
+    `command = ${tomlStr(server.command)}`,
+    `args = [${server.args.map(tomlStr).join(', ')}]`,
+  ];
+  const envEntries = Object.entries(server.env || {});
+  if (envEntries.length) {
+    lines.push('', `[mcp_servers.${key}.env]`);
+    for (const [k, v] of envEntries) {
+      const envKey = /^[A-Za-z0-9_-]+$/.test(k) ? k : tomlStr(k);
+      lines.push(`${envKey} = ${tomlStr(v)}`);
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+// Разбивает TOML на преамбулу и блоки [header]...; не рвёт многострочные строки """/'''.
+function splitTomlBlocks(raw) {
+  const lines = raw.split(/\r?\n/);
+  const preamble = [];
+  const blocks = [];
+  let current = null;
+  let inMultiline = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (inMultiline) {
+      if (line.includes(inMultiline)) inMultiline = null;
+      (current ? current.lines : preamble).push(line);
+      continue;
+    }
+    const trimmed = line.trim();
+    const headerMatch = /^\[([^\[\]]+)\]\s*(?:#.*)?$/.exec(trimmed);
+    if (headerMatch) {
+      const attachedComments = [];
+      const target = current ? current.lines : preamble;
+      while (target.length && target[target.length - 1].trim().startsWith('#')) attachedComments.unshift(target.pop());
+      current = { header: headerMatch[1].trim(), lines: [...attachedComments, line] };
+      blocks.push(current);
+      continue;
+    }
+    if ((trimmed.includes('"""') && trimmed.split('"""').length % 2 === 0) || (trimmed.includes("'''") && trimmed.split("'''").length % 2 === 0)) {
+      inMultiline = trimmed.includes('"""') ? '"""' : "'''";
+    }
+    (current ? current.lines : preamble).push(line);
+  }
+  return { preamble, blocks };
+}
+
+function parseTomlServerName(header) {
+  const match = /^mcp_servers\.("[^"]+"|'[^']+'|[A-Za-z0-9_-]+)(?:\.env)?$/.exec(header);
+  if (!match) return null;
+  const raw = match[1];
+  return (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")) ? raw.slice(1, -1) : raw;
+}
+
+function isOurCodexBlock(blockLines) {
+  const text = blockLines.join('\n');
+  if (text.includes('AGENT_KIT:managed') || /AGENT_KIT\s*=\s*["']managed["']/.test(text)) return true;
+  return text.includes(KIT_ROOT) || text.includes(ROOT_REAL);
+}
+
+function syncCodexConfig(file, servers, opts, { backup = false } = {}) {
+  const exists = fs.existsSync(file);
+  const raw = exists ? fs.readFileSync(file, 'utf8') : '';
+  const { preamble, blocks } = raw ? splitTomlBlocks(raw) : { preamble: [], blocks: [] };
+
+  const serverOwnership = new Map();
+  for (const block of blocks) {
+    const srvName = parseTomlServerName(block.header);
+    if (!srvName) continue;
+    const prev = serverOwnership.get(srvName);
+    serverOwnership.set(srvName, prev === true || isOurCodexBlock(block.lines));
+  }
+
+  const changes = [];
+  const nextBlocks = [];
+  let hasFeatures = false;
+  let hasCodexHooks = false;
+
+  for (const block of blocks) {
+    if (block.header === 'features') {
+      hasFeatures = true;
+      const lines = [...block.lines];
+      hasCodexHooks = lines.some((l) => /^\s*codex_hooks\s*=/.test(l));
+      if (!opts.uninstall && !hasCodexHooks) {
+        lines.push('codex_hooks = true');
+        changes.push('включить features.codex_hooks');
+      }
+      nextBlocks.push({ ...block, lines });
+      continue;
+    }
+    const srvName = parseTomlServerName(block.header);
+    if (srvName) {
+      if (serverOwnership.get(srvName)) {
+        if (!block.header.endsWith('.env') && (opts.uninstall || !servers[srvName])) changes.push(`убрать MCP ${srvName}`);
+        continue;
+      }
+      nextBlocks.push(block);
+      continue;
+    }
+    nextBlocks.push(block);
+  }
+
+  if (!opts.uninstall && !hasFeatures) {
+    nextBlocks.unshift({ header: 'features', lines: ['[features]', 'codex_hooks = true'] });
+    changes.push('добавить [features] codex_hooks = true');
+  }
+
+  if (!opts.uninstall) {
+    for (const [name, server] of Object.entries(servers)) {
+      if (serverOwnership.has(name) && !serverOwnership.get(name)) {
+        warn(`пропускаю MCP ${name}: в ${file} уже есть чужой сервер с этим именем`);
+        continue;
+      }
+      const rendered = renderCodexServerToml(name, server).trimEnd();
+      const prevText = blocks
+        .filter((b) => parseTomlServerName(b.header) === name)
+        .map((b) => b.lines.join('\n').trim())
+        .join('\n\n');
+      if (prevText === rendered.trim()) {
+        info(`MCP ${name} уже настроен в ${file}`);
+      } else {
+        changes.push(`${serverOwnership.has(name) ? 'обновить' : 'добавить'} MCP ${name}`);
+      }
+      nextBlocks.push({ header: `mcp_servers.${name}`, lines: rendered.split('\n') });
+    }
+  }
+
+  const outSections = [];
+  const preambleText = preamble.join('\n').trim();
+  if (preambleText) outSections.push(preambleText);
+  for (const block of nextBlocks) {
+    const text = block.lines.join('\n').trim();
+    if (text) outSections.push(text);
+  }
+  const nextRaw = outSections.length ? `${outSections.join('\n\n')}\n` : '';
+
+  if (!changes.length && nextRaw === raw) return;
+  if (!changes.length) return;
+  act(opts, `${file}: ${changes.join(', ')}`, () => {
+    if (backup && exists) backupFile(file, raw);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, nextRaw);
+  });
+}
+
+function installCodex(loaded, opts) {
+  const { kit, skills, vendor, agents, servers, hooks } = loaded;
+  const codexAgents = agents.map(convertAgentForCodex);
+  const skillsDir = opts.scope === 'user' ? path.join(os.homedir(), '.agents', 'skills') : path.join(opts.project, '.agents', 'skills');
+  const codexDir = opts.scope === 'user' ? path.join(os.homedir(), '.codex') : path.join(opts.project, '.codex');
+  const where = opts.scope === 'user' ? 'глобально (~/.agents/skills, ~/.codex)' : `проект ${opts.project}`;
+
+  console.log(`agent-kit ${kit.version} → Codex, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
+  const ownSkills = skills.filter((s) => !s.vendor).map((s) => s.name);
+  console.log(
+    [
+      `Скилы: ${ownSkills.join(', ') || 'нет'}; внешние: ${vendor.skills.length} из ${vendor.names.length}`,
+      `Субагенты: ${codexAgents.map((a) => a.name).join(', ') || 'нет'}`,
+      `MCP: ${Object.keys(servers).join(', ') || 'нет'}`,
+      `Хуки: ${Object.keys(hooks).join(', ') || 'нет'}.`,
+    ].join('. '),
+  );
+  if (vendor.problems.length && !opts.uninstall) {
+    warn(`внешние скилы: ${vendor.problems.join('; ')} — запустите node "${path.join(KIT_ROOT, 'scripts', 'vendor.mjs')}" и повторите установку`);
+  }
+  if (!opts.uninstall) for (const problem of nodeProblems()) warn(problem);
+
+  syncSkills(skillsDir, skills, opts);
+  syncAgents(path.join(codexDir, 'agents'), codexAgents, opts);
+  syncCodexConfig(path.join(codexDir, 'config.toml'), servers, opts, { backup: opts.scope === 'user' });
+  syncSettings(path.join(codexDir, 'hooks.json'), { hooks, overrideNames: [], removedOverrides: [] }, opts, { backup: opts.scope === 'user' });
+}
+
+// --- OpenCode: ~/.config/opencode или <проект>/.opencode + opencode.json
+
+function parseJsonc(raw) {
+  let out = '';
+  let inStr = false;
+  let escape = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    const next = raw[i + 1];
+    if (inLineComment) {
+      if (ch === '\n') {
+        inLineComment = false;
+        out += ch;
+      }
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (inStr) {
+      out += ch;
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    out += ch;
+  }
+  const noTrailing = out.replace(/,\s*([}\]])/g, '$1');
+  return JSON.parse(noTrailing);
+}
+
+function convertAgentForOpencode(agent) {
+  const { body, description } = parseFrontmatter(agent.content);
+  const frontmatter = [
+    '---',
+    `description: ${JSON.stringify(description)}`,
+    'mode: subagent',
+    'permission:',
+    '  edit: deny',
+    '  bash:',
+    '    "*": ask',
+    '    "git status*": allow',
+    '    "git diff*": allow',
+    '    "git log*": allow',
+    '---',
+    '',
+  ].join('\n');
+  return { ...agent, content: `${frontmatter}${body}` };
+}
+
+function buildOpencodePlugin() {
+  const nodeBin = stableNode();
+  const routeScript = path.join(KIT_ROOT, 'scripts', 'route.mjs');
+  const railsScript = path.join(KIT_ROOT, 'scripts', 'rails.mjs');
+  return `// AGENT_KIT:managed
+import { spawnSync } from 'node:child_process';
+
+const NODE = ${JSON.stringify(nodeBin)};
+const ROUTE = ${JSON.stringify(routeScript)};
+const RAILS = ${JSON.stringify(railsScript)};
+const EDIT_TOOLS = new Set(['edit', 'write', 'patch', 'multiedit']);
+
+function runHook(script, args, payload) {
+  const res = spawnSync(NODE, [script, ...args], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  return res.stdout?.trim() || '';
+}
+
+export const AgentKitPlugin = async ({ directory }) => ({
+  'chat.message': async (_input, output) => {
+    const text = (output.parts || []).map((p) => (p.type === 'text' ? p.text : '')).join('\\n').trim();
+    if (!text) return;
+    const hint = runHook(ROUTE, [], { prompt: text, cwd: directory });
+    if (hint) output.parts.push({ type: 'text', text: \`\\n\\n\${hint}\` });
+  },
+  'tool.execute.after': async (input) => {
+    const name = String(input.tool || '').toLowerCase();
+    if (!EDIT_TOOLS.has(name)) return;
+    const filePath = input.args?.filePath || input.args?.path || '';
+    if (filePath) runHook(RAILS, ['post-edit'], { tool_name: input.tool, tool_input: { filePath }, cwd: directory });
+  },
+  event: async ({ event }) => {
+    if (event?.type === 'session.idle') runHook(RAILS, ['stop'], { cwd: directory });
+  },
+});
+`;
+}
+
+function syncOpencodePlugin(file, opts) {
+  const exists = fs.existsSync(file);
+  const current = exists ? fs.readFileSync(file, 'utf8') : null;
+  const isOurs = current !== null && current.includes('AGENT_KIT:managed');
+  if (opts.uninstall) {
+    if (!exists) return;
+    if (!isOurs) {
+      warn(`пропускаю ${file}: чужой плагин без метки AGENT_KIT:managed`);
+      return;
+    }
+    act(opts, `убрать плагин ${file}`, () => fs.rmSync(file, { force: true }));
+    return;
+  }
+  if (exists && !isOurs) {
+    warn(`пропускаю ${file}: там чужой файл без метки AGENT_KIT:managed`);
+    return;
+  }
+  const next = buildOpencodePlugin();
+  if (current === next) {
+    info(`плагин OpenCode уже установлен (${file})`);
+    return;
+  }
+  act(opts, `${exists ? 'обновить' : 'установить'} плагин OpenCode → ${file}`, () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, next);
+  });
+}
+
+function resolveOpencodeServer(server) {
+  return {
+    type: 'local',
+    command: [server.command, ...server.args],
+    environment: server.env,
+    enabled: true,
+  };
+}
+
+function isOurOpencodeServer(cfg) {
+  if (cfg?.environment?.[MCP_MARK[0]] === MCP_MARK[1]) return true;
+  return Array.isArray(cfg?.command) && cfg.command.some((part) => typeof part === 'string' && path.isAbsolute(part) && isInside(part));
+}
+
+function syncOpencodeConfig(file, servers, opts, { backup = false } = {}) {
+  let raw = null;
+  let config = {};
+  if (fs.existsSync(file)) {
+    raw = fs.readFileSync(file, 'utf8');
+    try {
+      config = parseJsonc(raw);
+    } catch (error) {
+      state.errors.push(`${file}: ${error.message}`);
+      console.error(`✗ ${file} не читается как JSON/JSONC (${error.message}) — MCP не трогаю`);
+      return;
+    }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) config = {};
+  }
+  const mcp = config.mcp && typeof config.mcp === 'object' && !Array.isArray(config.mcp) ? { ...config.mcp } : {};
+  const changes = [];
+  for (const [name, current] of Object.entries(mcp)) {
+    if (isOurOpencodeServer(current) && (opts.uninstall || !servers[name])) {
+      delete mcp[name];
+      changes.push(`убрать ${name}`);
+    }
+  }
+  if (!opts.uninstall) {
+    for (const [name, server] of Object.entries(servers)) {
+      const target = resolveOpencodeServer(server);
+      const current = mcp[name];
+      if (current && !isOurOpencodeServer(current)) {
+        warn(`пропускаю MCP ${name}: в ${file} уже есть чужой сервер с этим именем`);
+        continue;
+      }
+      if (current && JSON.stringify(current) === JSON.stringify(target)) {
+        info(`MCP ${name} уже настроен в ${file}`);
+        continue;
+      }
+      mcp[name] = target;
+      changes.push(`${current ? 'обновить' : 'добавить'} MCP ${name}`);
+    }
+  }
+  if (!changes.length) return;
+  const next = { ...config };
+  if (Object.keys(mcp).length) next.mcp = mcp;
+  else delete next.mcp;
+  act(opts, `${file}: ${changes.join(', ')}`, () => {
+    if (backup) backupFile(file, raw);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+  });
+}
+
+function installOpencode(loaded, opts) {
+  const { kit, skills, vendor, agents, servers } = loaded;
+  const ocAgents = agents.map(convertAgentForOpencode);
+  const baseDir = opts.scope === 'user' ? path.join(os.homedir(), '.config', 'opencode') : path.join(opts.project, '.opencode');
+  const configDir = opts.scope === 'user' ? baseDir : opts.project;
+  const jsonFile = path.join(configDir, 'opencode.json');
+  const jsoncFile = path.join(configDir, 'opencode.jsonc');
+  const configFile = !fs.existsSync(jsonFile) && fs.existsSync(jsoncFile) ? jsoncFile : jsonFile;
+  const where = opts.scope === 'user' ? 'глобально (~/.config/opencode)' : `проект ${opts.project}`;
+
+  console.log(`agent-kit ${kit.version} → OpenCode, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
+  const ownSkills = skills.filter((s) => !s.vendor).map((s) => s.name);
+  console.log(
+    [
+      `Скилы: ${ownSkills.join(', ') || 'нет'}; внешние: ${vendor.skills.length} из ${vendor.names.length}`,
+      `Субагенты: ${ocAgents.map((a) => a.name).join(', ') || 'нет'}`,
+      `MCP: ${Object.keys(servers).join(', ') || 'нет'}`,
+      `Плагин: agent-kit.js (route + rails).`,
+    ].join('. '),
+  );
+  if (vendor.problems.length && !opts.uninstall) {
+    warn(`внешние скилы: ${vendor.problems.join('; ')} — запустите node "${path.join(KIT_ROOT, 'scripts', 'vendor.mjs')}" и повторите установку`);
+  }
+  if (!opts.uninstall) for (const problem of nodeProblems()) warn(problem);
+
+  syncSkills(path.join(baseDir, 'skills'), skills, opts);
+  syncAgents(path.join(baseDir, 'agents'), ocAgents, opts);
+  syncOpencodePlugin(path.join(baseDir, 'plugins', 'agent-kit.js'), opts);
+  syncOpencodeConfig(configFile, servers, opts, { backup: opts.scope === 'user' });
+}
+
 // --- Запуск ------------------------------------------------------------------
 
 const opts = parseArgs(process.argv.slice(2));
@@ -777,10 +1221,10 @@ if (opts.help || !opts.target) {
   process.exit(opts.help ? 0 : 2);
 }
 if (PLANNED[opts.target]) {
-  console.log(`Цель ${opts.target} пока в планах (${PLANNED[opts.target]}). Сейчас доступны: claude-code, antigravity.`);
+  console.log(`Цель ${opts.target} пока в планах (${PLANNED[opts.target]}). Сейчас доступны: claude-code, codex, opencode, antigravity.`);
   process.exit(2);
 }
-if (!['claude-code', 'antigravity'].includes(opts.target)) fail(`неизвестная цель ${opts.target}. Доступны: claude-code, antigravity`);
+if (!['claude-code', 'codex', 'opencode', 'antigravity'].includes(opts.target)) fail(`неизвестная цель ${opts.target}. Доступны: claude-code, codex, opencode, antigravity`);
 
 let loaded;
 try {
@@ -796,6 +1240,10 @@ if (opts.scope === 'project' && !(fs.existsSync(opts.project) && fs.statSync(opt
 
 if (opts.target === 'antigravity') {
   installAntigravity(loaded, opts);
+} else if (opts.target === 'codex') {
+  installCodex(loaded, opts);
+} else if (opts.target === 'opencode') {
+  installOpencode(loaded, opts);
 } else {
   const where = opts.scope === 'user' ? 'глобально (~/.claude)' : `проект ${opts.project}`;
   console.log(`agent-kit ${kit.version} → Claude Code, ${where}${opts.uninstall ? ', удаление' : ''}${opts.dryRun ? ' [dry-run: ничего не меняю]' : ''}`);
@@ -835,6 +1283,14 @@ if (!opts.uninstall && !opts.dryRun && !state.errors.length) {
   if (opts.target === 'antigravity') {
     console.log(
       `Дальше: плагин доступен со следующего хода в Antigravity (страница Customizations → agent-kit). Журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
+    );
+  } else if (opts.target === 'codex') {
+    console.log(
+      `Дальше: перезапустите Codex; скилы в ${opts.scope === 'user' ? '~/.agents/skills' : '.agents/skills'}, MCP и hooks в ${opts.scope === 'user' ? '~/.codex' : '.codex'}. Журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
+    );
+  } else if (opts.target === 'opencode') {
+    console.log(
+      `Дальше: перезапустите OpenCode; скилы, агенты и плагин в ${opts.scope === 'user' ? '~/.config/opencode' : '.opencode'}. Журнал маршрутизатора: ${path.join(KIT_ROOT, '.logs', 'route.jsonl')}.`,
     );
   } else {
     console.log(
